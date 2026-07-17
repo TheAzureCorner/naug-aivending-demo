@@ -94,13 +94,13 @@ jobs:
     deploy:
         runs-on: ubuntu-latest
         env:
-          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          ARM_USE_OIDC: true
-          ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+            AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+            AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+            AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+            ARM_USE_OIDC: true
+            ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+            ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+            ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
         defaults:
             run:
                 shell: bash
@@ -303,25 +303,9 @@ jobs:
                       --notifications "$notifications_json"
                   else
                     echo "Creating subscription budget ${budget_name} in subscription ${AZURE_SUBSCRIPTION_ID}"
-                    az consumption budget create \
-                      --budget-name "$budget_name" \
-                      --subscription "$AZURE_SUBSCRIPTION_ID" \
-                      --category Cost \
-                      --amount "$budget_value" \
-                      --time-grain Monthly \
-                      --start-date "$start_date" \
-                      --end-date "$end_date"
-
-                    budget_etag="$(az consumption budget show \
-                      --budget-name "$budget_name" \
-                      --subscription "$AZURE_SUBSCRIPTION_ID" \
-                      --query eTag \
-                      -o tsv)"
-
                     az consumption budget update \
                       --budget-name "$budget_name" \
                       --subscription "$AZURE_SUBSCRIPTION_ID" \
-                      --e-tag "$budget_etag" \
                       --category Cost \
                       --amount "$budget_value" \
                       --time-grain Monthly \
