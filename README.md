@@ -152,3 +152,28 @@ Required repository secrets:
 - `AZURE_CLIENT_ID`
 - `AZURE_TENANT_ID`
 - `AZURE_SUBSCRIPTION_ID`
+
+### OIDC Troubleshooting (AADSTS700213)
+
+If the workflow fails at `azure/login@v2` with `AADSTS700213`, the Entra app registration federated identity subject does not match GitHub's presented subject claim.
+
+For this repository and branch, GitHub can present either of these subject formats:
+
+- Legacy: `repo:TheAzureCorner/naug-aivending-demo:ref:refs/heads/main`
+- Entity ID format: `repo:TheAzureCorner@223248162/naug-aivending-demo@1304246128:ref:refs/heads/main`
+
+Create federated credentials for both formats:
+
+```powershell
+./scripts/configure-github-oidc.ps1 `
+  -AppId <AZURE_CLIENT_ID> `
+  -RepoOwner TheAzureCorner `
+  -RepoName naug-aivending-demo `
+  -Branch main `
+  -OwnerId 223248162 `
+  -RepoId 1304246128
+```
+
+Then re-run the failed workflow.
+
+Note: the Node 20 deprecation message is informational here. Your failure is caused by OIDC subject mismatch, not the Node runtime warning.
