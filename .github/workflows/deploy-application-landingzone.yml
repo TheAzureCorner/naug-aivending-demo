@@ -86,25 +86,25 @@ on:
                 default: ""
                 type: string
             create_new_subscription:
-              description: Create a new subscription via subscription alias before deployment
-              required: false
-              default: false
-              type: boolean
+                description: Create a new subscription via subscription alias before deployment
+                required: false
+                default: false
+                type: boolean
             subscription_display_name:
-              description: Display name for the new subscription (required when create_new_subscription is true)
-              required: false
-              default: ""
-              type: string
+                description: Display name for the new subscription (required when create_new_subscription is true)
+                required: false
+                default: ""
+                type: string
             subscription_alias_name:
-              description: Optional alias name override for new subscription vending
-              required: false
-              default: ""
-              type: string
+                description: Optional alias name override for new subscription vending
+                required: false
+                default: ""
+                type: string
             billing_scope:
-              description: Billing scope for subscription alias creation (required when create_new_subscription is true)
-              required: false
-              default: ""
-              type: string
+                description: Billing scope for subscription alias creation (required when create_new_subscription is true)
+                required: false
+                default: ""
+                type: string
 
 permissions:
     id-token: write
