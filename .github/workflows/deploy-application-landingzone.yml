@@ -1,0 +1,82 @@
+name: Deploy Application Landing Zone
+
+on:
+    workflow_dispatch:
+        inputs:
+            architecture_type:
+                description: Application landing zone architecture
+                required: true
+                type: choice
+                options:
+                    - baseline
+                    - ai
+            prefix:
+                description: Naming prefix
+                required: true
+            openai_location:
+                description: Azure OpenAI region (ai architecture)
+                required: true
+            vnet_cidr:
+                description: Virtual network CIDR
+                required: true
+            workload_subnet_cidr:
+                description: Workload subnet CIDR
+                required: true
+            private_endpoint_subnet_cidr:
+                description: Private endpoint subnet CIDR
+                required: true
+            firewall_private_ip:
+                description: Firewall private IP for default route
+                required: true
+
+permissions:
+    id-token: write
+    contents: read
+
+jobs:
+    deploy:
+        runs-on: ubuntu-latest
+
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v4
+
+            - name: Azure login
+              uses: azure/login@v2
+              with:
+                  client-id: ${{ secrets.AZURE_CLIENT_ID }}
+                  tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+                  subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+            - name: Setup Terraform
+              uses: hashicorp/setup-terraform@v3
+
+            - name: Terraform Init
+              working-directory: infra/terraform
+              run: terraform init
+
+            - name: Terraform Plan
+              working-directory: infra/terraform
+              run: |
+                  terraform plan \
+                    -var="prefix=${{ github.event.inputs.prefix }}" \
+                                        -var="location=uksouth" \
+                    -var="architecture_type=${{ github.event.inputs.architecture_type }}" \
+                    -var="openai_location=${{ github.event.inputs.openai_location }}" \
+                    -var="vnet_cidr=${{ github.event.inputs.vnet_cidr }}" \
+                    -var="workload_subnet_cidr=${{ github.event.inputs.workload_subnet_cidr }}" \
+                    -var="private_endpoint_subnet_cidr=${{ github.event.inputs.private_endpoint_subnet_cidr }}" \
+                    -var="firewall_private_ip=${{ github.event.inputs.firewall_private_ip }}"
+
+            - name: Terraform Apply
+              working-directory: infra/terraform
+              run: |
+                  terraform apply -auto-approve \
+                    -var="prefix=${{ github.event.inputs.prefix }}" \
+                                        -var="location=uksouth" \
+                    -var="architecture_type=${{ github.event.inputs.architecture_type }}" \
+                    -var="openai_location=${{ github.event.inputs.openai_location }}" \
+                    -var="vnet_cidr=${{ github.event.inputs.vnet_cidr }}" \
+                    -var="workload_subnet_cidr=${{ github.event.inputs.workload_subnet_cidr }}" \
+                    -var="private_endpoint_subnet_cidr=${{ github.event.inputs.private_endpoint_subnet_cidr }}" \
+                    -var="firewall_private_ip=${{ github.event.inputs.firewall_private_ip }}"

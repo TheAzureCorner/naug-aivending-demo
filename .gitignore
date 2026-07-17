@@ -1,0 +1,11 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl
+.venv/
+__pycache__/
+local.settings.json
+*.pyc
+*.pyo
+*.pyd
+.vscode/

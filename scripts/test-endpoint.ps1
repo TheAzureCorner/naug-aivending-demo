@@ -1,0 +1,73 @@
+<#
+.SYNOPSIS
+Compatibility wrapper for request-landingzone.ps1.
+
+.DESCRIPTION
+Forwards all parameters to request-landingzone.ps1.
+
+.PARAMETER FunctionBaseUrl
+Base URL for the deployed Function App (without route path).
+
+.PARAMETER TicketId
+Approval ticket RowKey to evaluate.
+
+.PARAMETER PartitionKey
+Approval ticket PartitionKey to evaluate.
+
+.PARAMETER Scenario
+Scenario value sent in the request payload.
+
+.PARAMETER Architecture
+Application landing zone architecture requested for deployment.
+
+.PARAMETER Prefix
+Naming prefix passed to the deployment workflow.
+
+.PARAMETER OpenAiLocation
+Azure OpenAI region input passed to the deployment workflow.
+
+.PARAMETER VnetCidr
+VNet CIDR passed to the deployment workflow.
+
+.PARAMETER WorkloadSubnetCidr
+Workload subnet CIDR passed to the deployment workflow.
+
+.PARAMETER PrivateEndpointSubnetCidr
+Private endpoint subnet CIDR passed to the deployment workflow.
+
+.PARAMETER FirewallPrivateIp
+Firewall private IP passed to the deployment workflow.
+
+.PARAMETER FunctionKey
+Function key used when endpoint auth level is set to function.
+#>
+
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$FunctionBaseUrl,
+
+    [Parameter(Mandatory = $true)]
+    [string]$TicketId,
+
+    [string]$PartitionKey = "naug-demo",
+    [ValidateSet("baseline", "ai")]
+    [string]$Scenario = "baseline",
+    [ValidateSet("baseline", "ai")]
+    [string]$Architecture = "baseline",
+    [string]$Prefix = "naugdemo",
+    [string]$OpenAiLocation = "swedencentral",
+    [string]$VnetCidr = "10.20.0.0/16",
+    [string]$WorkloadSubnetCidr = "10.20.1.0/24",
+    [string]$PrivateEndpointSubnetCidr = "10.20.2.0/24",
+    [string]$FirewallPrivateIp = "10.10.0.4",
+    [string]$FunctionKey
+)
+
+$ErrorActionPreference = "Stop"
+
+$requestScript = Join-Path $PSScriptRoot "request-landingzone.ps1"
+if (-not (Test-Path $requestScript)) {
+    throw "Could not find request script: $requestScript"
+}
+
+& $requestScript @PSBoundParameters

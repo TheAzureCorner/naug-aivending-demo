@@ -1,0 +1,14 @@
+{
+    "IsEncrypted": false,
+    "Values": {
+        "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+        "FUNCTIONS_WORKER_RUNTIME": "python",
+        "APPROVAL_STORAGE_ACCOUNT_NAME": "<storage-account-name>",
+        "APPROVAL_TABLE_NAME": "ApprovalTickets",
+        "GITHUB_OWNER": "TheAzureCorner",
+        "GITHUB_REPO": "naug-aivending-demo",
+        "GITHUB_WORKFLOW_FILE": "deploy-application-landingzone.yml",
+        "GITHUB_WORKFLOW_REF": "main",
+        "GITHUB_TOKEN": "<github-token-with-actions-write>"
+    }
+}
