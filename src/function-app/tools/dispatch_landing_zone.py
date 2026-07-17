@@ -321,6 +321,7 @@ async def dispatch_landing_zone(
         "private_endpoint_subnet_cidr": _normalize(private_endpoint_subnet_cidr) or "10.20.2.0/24",
         "firewall_private_ip": _normalize(firewall_private_ip) or "10.10.0.4",
         "ticket_id": _normalize(ticket_id),
+        "ticket_status": ticket_status,
         "ticket_partition_key": _normalize(partition_key),
         "ticket_scenario": ticket_scenario,
         "approved_by": _normalize(ticket.get("ApprovedBy") if ticket else ""),

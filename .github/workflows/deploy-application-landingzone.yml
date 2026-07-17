@@ -55,6 +55,11 @@ on:
                 required: false
                 default: ""
                 type: string
+            ticket_status:
+                description: Ticket approval status used for governance tags
+                required: false
+                default: ""
+                type: string
             ticket_partition_key:
                 description: Ticket partition key used for governance tags
                 required: false
@@ -123,7 +128,7 @@ jobs:
               run: |
                   terraform plan -input=false \
                     -var="prefix=${{ github.event.inputs.prefix }}" \
-                    -var="architecture=${{ github.event.inputs.architecture }}" \
+                    -var="architecture_type=${{ github.event.inputs.architecture }}" \
                     -var="location=westeurope" \
                     -var="openai_location=${{ github.event.inputs.openai_location }}" \
                     -var="vnet_cidr=${{ github.event.inputs.vnet_cidr }}" \
@@ -132,7 +137,8 @@ jobs:
                     -var="firewall_private_ip=${{ github.event.inputs.firewall_private_ip }}" \
                     -var="create_adev_identity=${{ github.event.inputs.create_adev_identity }}" \
                     -var="ticket_id=${{ github.event.inputs.ticket_id }}" \
-                    -var="ticket_partition_key=${{ github.event.inputs.ticket_partition_key }}" \
+                    -var="ticket_status=${{ github.event.inputs.ticket_status }}" \
+                    -var="partition_key=${{ github.event.inputs.ticket_partition_key }}" \
                     -var="ticket_scenario=${{ github.event.inputs.ticket_scenario }}" \
                     -var="approved_by=${{ github.event.inputs.approved_by }}" \
                     -var="approved_at_utc=${{ github.event.inputs.approved_at_utc }}" \
@@ -160,6 +166,7 @@ jobs:
                     --operation merge \
                     --tags \
                       ticketId="${{ github.event.inputs.ticket_id }}" \
+                      status="${{ github.event.inputs.ticket_status }}" \
                       ticketPartitionKey="${{ github.event.inputs.ticket_partition_key }}" \
                       scenario="${{ github.event.inputs.ticket_scenario }}" \
                       approvedBy="${{ github.event.inputs.approved_by }}" \
@@ -206,19 +213,46 @@ jobs:
 
                   resource_group_name="$(terraform -chdir=infra/terraform output -raw resource_group_name)"
 
-                  echo "Creating or updating action group ${action_group_name} in resource group ${resource_group_name}"
-                  az monitor action-group create \
-                    --name "$action_group_name" \
-                    --resource-group "$resource_group_name" \
-                    --short-name "$action_group_short" \
-                    --action email budgetApproval "$approved_by"
+                  if az monitor action-group show --name "$action_group_name" --resource-group "$resource_group_name" >/dev/null 2>&1; then
+                    echo "Updating action group ${action_group_name} in resource group ${resource_group_name}"
+
+                    existing_budget_receiver_email="$(az monitor action-group show \
+                      --name "$action_group_name" \
+                      --resource-group "$resource_group_name" \
+                      --query "emailReceivers[?name=='budgetApproval'].emailAddress | [0]" \
+                      -o tsv)"
+
+                    az monitor action-group update \
+                      --name "$action_group_name" \
+                      --resource-group "$resource_group_name" \
+                      --short-name "$action_group_short"
+
+                    if [[ "$existing_budget_receiver_email" != "$approved_by" ]]; then
+                      if [[ -n "$existing_budget_receiver_email" ]]; then
+                        az monitor action-group update \
+                          --name "$action_group_name" \
+                          --resource-group "$resource_group_name" \
+                          --remove-action budgetApproval
+                      fi
+
+                      az monitor action-group update \
+                        --name "$action_group_name" \
+                        --resource-group "$resource_group_name" \
+                        --add-action email budgetApproval "$approved_by"
+                    fi
+                  else
+                    echo "Creating action group ${action_group_name} in resource group ${resource_group_name}"
+                    az monitor action-group create \
+                      --name "$action_group_name" \
+                      --resource-group "$resource_group_name" \
+                      --short-name "$action_group_short" \
+                      --action email budgetApproval "$approved_by"
+                  fi
 
                   action_group_id="$(az monitor action-group show --name "$action_group_name" --resource-group "$resource_group_name" --query id -o tsv)"
 
-                  current_year="$(date -u +%Y)"
-                  next_year="$((current_year + 1))"
-                  start_date="${current_year}-01-01T00:00:00Z"
-                  end_date="${next_year}-01-01T00:00:00Z"
+                  start_date="$(date -u +%Y-%m-01)"
+                  end_date="$(date -u -d "${start_date} +1 year" +%Y-%m-%d)"
 
                   notifications_json=$(jq -n \
                     --arg actionGroupId "$action_group_id" \
@@ -250,15 +284,50 @@ jobs:
                       endDate: $endDate
                     }')
 
-                  echo "Creating or updating subscription budget ${budget_name} in subscription ${AZURE_SUBSCRIPTION_ID}"
-                  az consumption budget update \
-                    --budget-name "$budget_name" \
-                    --subscription "$AZURE_SUBSCRIPTION_ID" \
-                    --category Cost \
-                    --amount "$budget_value" \
-                    --time-grain Monthly \
-                    --time-period "$time_period_json" \
-                    --notifications "$notifications_json"
+                  if az consumption budget show --budget-name "$budget_name" --subscription "$AZURE_SUBSCRIPTION_ID" >/dev/null 2>&1; then
+                    budget_etag="$(az consumption budget show \
+                      --budget-name "$budget_name" \
+                      --subscription "$AZURE_SUBSCRIPTION_ID" \
+                      --query eTag \
+                      -o tsv)"
+
+                    echo "Updating subscription budget ${budget_name} in subscription ${AZURE_SUBSCRIPTION_ID}"
+                    az consumption budget update \
+                      --budget-name "$budget_name" \
+                      --subscription "$AZURE_SUBSCRIPTION_ID" \
+                      --e-tag "$budget_etag" \
+                      --category Cost \
+                      --amount "$budget_value" \
+                      --time-grain Monthly \
+                      --time-period "$time_period_json" \
+                      --notifications "$notifications_json"
+                  else
+                    echo "Creating subscription budget ${budget_name} in subscription ${AZURE_SUBSCRIPTION_ID}"
+                    az consumption budget create \
+                      --budget-name "$budget_name" \
+                      --subscription "$AZURE_SUBSCRIPTION_ID" \
+                      --category Cost \
+                      --amount "$budget_value" \
+                      --time-grain Monthly \
+                      --start-date "$start_date" \
+                      --end-date "$end_date"
+
+                    budget_etag="$(az consumption budget show \
+                      --budget-name "$budget_name" \
+                      --subscription "$AZURE_SUBSCRIPTION_ID" \
+                      --query eTag \
+                      -o tsv)"
+
+                    az consumption budget update \
+                      --budget-name "$budget_name" \
+                      --subscription "$AZURE_SUBSCRIPTION_ID" \
+                      --e-tag "$budget_etag" \
+                      --category Cost \
+                      --amount "$budget_value" \
+                      --time-grain Monthly \
+                      --time-period "$time_period_json" \
+                      --notifications "$notifications_json"
+                  fi
 
             - name: Terraform Outputs
               working-directory: infra/terraform
