@@ -38,11 +38,29 @@ locals {
   adev_sp_client_secret_name       = "adev-sp-client-secret"
   adev_sp_tenant_id_secret_name    = "adev-sp-tenant-id"
   adev_sp_subscription_secret_name = "adev-sp-subscription-id"
+  budget_amount_normalized         = trimspace(var.budget_amount)
+  budget_tag_value                 = local.budget_amount_normalized != "" ? "£${local.budget_amount_normalized}" : ""
+
+  ticket_tags = {
+    partitionKey  = trimspace(var.partition_key)
+    ticketId      = trimspace(var.ticket_id)
+    status        = trimspace(var.ticket_status)
+    scenario      = trimspace(var.ticket_scenario)
+    approvedBy    = trimspace(var.approved_by)
+    approvedAtUtc = trimspace(var.approved_at_utc)
+    budget        = local.budget_tag_value
+  }
+
+  resource_tags = {
+    for key, value in local.ticket_tags : key => value
+    if value != ""
+  }
 }
 
 resource "azurerm_resource_group" "this" {
   name     = local.rg_name
   location = var.location
+  tags     = local.resource_tags
 }
 
 resource "azurerm_storage_account" "approvals" {

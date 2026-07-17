@@ -200,6 +200,7 @@ async def dispatch_landing_zone(
     prefix: str,
     architecture: str = "",
     scenario: str = "",
+    budget_amount: str = "",
     openai_location: str = "swedencentral",
     vnet_cidr: str = "10.20.0.0/16",
     workload_subnet_cidr: str = "10.20.1.0/24",
@@ -312,13 +313,19 @@ async def dispatch_landing_zone(
         }
 
     workflow_inputs = {
-        "architecture_type": resolved_architecture,
+        "architecture": resolved_architecture,
         "prefix": _normalize(prefix),
         "openai_location": _normalize(openai_location) or "swedencentral",
         "vnet_cidr": _normalize(vnet_cidr) or "10.20.0.0/16",
         "workload_subnet_cidr": _normalize(workload_subnet_cidr) or "10.20.1.0/24",
         "private_endpoint_subnet_cidr": _normalize(private_endpoint_subnet_cidr) or "10.20.2.0/24",
         "firewall_private_ip": _normalize(firewall_private_ip) or "10.10.0.4",
+        "ticket_id": _normalize(ticket_id),
+        "ticket_partition_key": _normalize(partition_key),
+        "ticket_scenario": ticket_scenario,
+        "approved_by": _normalize(ticket.get("ApprovedBy") if ticket else ""),
+        "approved_at_utc": _normalize(ticket.get("ApprovedAtUtc") if ticket else ""),
+        "budget_amount": _normalize(budget_amount),
     }
 
     try:

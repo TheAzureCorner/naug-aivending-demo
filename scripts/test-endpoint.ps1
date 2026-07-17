@@ -38,6 +38,9 @@ Private endpoint subnet CIDR passed to the deployment workflow.
 .PARAMETER FirewallPrivateIp
 Firewall private IP passed to the deployment workflow.
 
+.PARAMETER Budget
+Monthly budget amount in GBP passed to the deployment workflow.
+
 .PARAMETER FunctionKey
 Function key used when endpoint auth level is set to function.
 #>
@@ -60,6 +63,7 @@ param(
     [string]$WorkloadSubnetCidr = "10.20.1.0/24",
     [string]$PrivateEndpointSubnetCidr = "10.20.2.0/24",
     [string]$FirewallPrivateIp = "10.10.0.4",
+    [string]$Budget = "",
     [string]$FunctionKey
 )
 

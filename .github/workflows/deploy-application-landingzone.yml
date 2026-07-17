@@ -3,31 +3,83 @@ name: Deploy Application Landing Zone
 on:
     workflow_dispatch:
         inputs:
-            architecture_type:
-                description: Application landing zone architecture
+            prefix:
+                description: Name prefix (4-12 lowercase alphanumeric)
                 required: true
+                type: string
+            architecture:
+                description: Architecture profile
+                required: true
+                default: baseline
                 type: choice
                 options:
                     - baseline
                     - ai
-            prefix:
-                description: Naming prefix
-                required: true
             openai_location:
-                description: Azure OpenAI region (ai architecture)
+                description: Azure OpenAI location (required for ai)
                 required: true
+                default: swedencentral
+                type: string
             vnet_cidr:
-                description: Virtual network CIDR
+                description: VNet CIDR
                 required: true
+                default: 10.20.0.0/16
+                type: string
             workload_subnet_cidr:
                 description: Workload subnet CIDR
                 required: true
+                default: 10.20.1.0/24
+                type: string
             private_endpoint_subnet_cidr:
                 description: Private endpoint subnet CIDR
                 required: true
+                default: 10.20.2.0/24
+                type: string
             firewall_private_ip:
-                description: Firewall private IP for default route
-                required: true
+                description: Firewall private IP
+                required: false
+                default: 10.10.0.4
+                type: string
+            deployment_name:
+                description: Optional deployment name override
+                required: false
+                default: ""
+                type: string
+            create_adev_identity:
+                description: Create Azure Dev identity and app registration resources
+                required: false
+                default: false
+                type: boolean
+            ticket_id:
+                description: Ticket identifier used for governance tags
+                required: false
+                default: ""
+                type: string
+            ticket_partition_key:
+                description: Ticket partition key used for governance tags
+                required: false
+                default: ""
+                type: string
+            ticket_scenario:
+                description: Ticket scenario used for governance tags
+                required: false
+                default: ""
+                type: string
+            approved_by:
+                description: Approval actor email used for governance tags
+                required: false
+                default: ""
+                type: string
+            approved_at_utc:
+                description: Approval timestamp (UTC) used for governance tags
+                required: false
+                default: ""
+                type: string
+            budget_amount:
+                description: Monthly budget amount in GBP (for tags and subscription budget)
+                required: false
+                default: ""
+                type: string
 
 permissions:
     id-token: write
@@ -36,47 +88,178 @@ permissions:
 jobs:
     deploy:
         runs-on: ubuntu-latest
+        env:
+            AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+            AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+            AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+            ARM_USE_OIDC: true
+            ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+            ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+            ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+        defaults:
+            run:
+                shell: bash
 
         steps:
             - name: Checkout
               uses: actions/checkout@v4
 
-            - name: Azure login
-              uses: azure/login@v2
-              with:
-                  client-id: ${{ secrets.AZURE_CLIENT_ID }}
-                  tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-                  subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-
             - name: Setup Terraform
               uses: hashicorp/setup-terraform@v3
 
+            - name: Azure Login (OIDC)
+              uses: azure/login@v2
+              with:
+                  client-id: ${{ env.AZURE_CLIENT_ID }}
+                  tenant-id: ${{ env.AZURE_TENANT_ID }}
+                  subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
             - name: Terraform Init
               working-directory: infra/terraform
-              run: terraform init
+              run: terraform init -input=false
 
             - name: Terraform Plan
               working-directory: infra/terraform
               run: |
-                  terraform plan \
+                  terraform plan -input=false \
                     -var="prefix=${{ github.event.inputs.prefix }}" \
-                                        -var="location=uksouth" \
-                    -var="architecture_type=${{ github.event.inputs.architecture_type }}" \
+                    -var="architecture=${{ github.event.inputs.architecture }}" \
+                    -var="location=westeurope" \
                     -var="openai_location=${{ github.event.inputs.openai_location }}" \
                     -var="vnet_cidr=${{ github.event.inputs.vnet_cidr }}" \
                     -var="workload_subnet_cidr=${{ github.event.inputs.workload_subnet_cidr }}" \
                     -var="private_endpoint_subnet_cidr=${{ github.event.inputs.private_endpoint_subnet_cidr }}" \
-                    -var="firewall_private_ip=${{ github.event.inputs.firewall_private_ip }}"
+                    -var="firewall_private_ip=${{ github.event.inputs.firewall_private_ip }}" \
+                    -var="create_adev_identity=${{ github.event.inputs.create_adev_identity }}" \
+                    -var="ticket_id=${{ github.event.inputs.ticket_id }}" \
+                    -var="ticket_partition_key=${{ github.event.inputs.ticket_partition_key }}" \
+                    -var="ticket_scenario=${{ github.event.inputs.ticket_scenario }}" \
+                    -var="approved_by=${{ github.event.inputs.approved_by }}" \
+                    -var="approved_at_utc=${{ github.event.inputs.approved_at_utc }}" \
+                    -var="budget_amount=${{ github.event.inputs.budget_amount }}" \
+                    -out=tfplan
 
             - name: Terraform Apply
               working-directory: infra/terraform
+              run: terraform apply -input=false -auto-approve tfplan
+
+            - name: Tag Subscription
               run: |
-                  terraform apply -auto-approve \
-                    -var="prefix=${{ github.event.inputs.prefix }}" \
-                                        -var="location=uksouth" \
-                    -var="architecture_type=${{ github.event.inputs.architecture_type }}" \
-                    -var="openai_location=${{ github.event.inputs.openai_location }}" \
-                    -var="vnet_cidr=${{ github.event.inputs.vnet_cidr }}" \
-                    -var="workload_subnet_cidr=${{ github.event.inputs.workload_subnet_cidr }}" \
-                    -var="private_endpoint_subnet_cidr=${{ github.event.inputs.private_endpoint_subnet_cidr }}" \
-                    -var="firewall_private_ip=${{ github.event.inputs.firewall_private_ip }}"
+                  budget_value="${{ github.event.inputs.budget_amount }}"
+                  budget_value="${budget_value//,/}"
+                  budget_value="${budget_value//£/}"
+                  budget_value="${budget_value// /}"
+
+                  if [[ -n "$budget_value" ]]; then
+                    budget_tag="£${budget_value}"
+                  else
+                    budget_tag=""
+                  fi
+
+                  az tag update --resource-id "/subscriptions/${AZURE_SUBSCRIPTION_ID}" \
+                    --operation merge \
+                    --tags \
+                      ticketId="${{ github.event.inputs.ticket_id }}" \
+                      ticketPartitionKey="${{ github.event.inputs.ticket_partition_key }}" \
+                      scenario="${{ github.event.inputs.ticket_scenario }}" \
+                      approvedBy="${{ github.event.inputs.approved_by }}" \
+                      approvedAtUtc="${{ github.event.inputs.approved_at_utc }}" \
+                      budget="${budget_tag}"
+
+            - name: Configure Subscription Budget Alert
+              run: |
+                  approved_by="${{ github.event.inputs.approved_by }}"
+                  budget_value="${{ github.event.inputs.budget_amount }}"
+
+                  budget_value="${budget_value//,/}"
+                  budget_value="${budget_value//£/}"
+                  budget_value="${budget_value// /}"
+
+                  if [[ -z "$approved_by" ]]; then
+                    echo "Skipping budget alert setup because approved_by is empty."
+                    exit 0
+                  fi
+
+                  if [[ ! "$approved_by" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
+                    echo "Skipping budget alert setup because approved_by is not a valid email: $approved_by"
+                    exit 0
+                  fi
+
+                  if [[ -z "$budget_value" ]]; then
+                    echo "Skipping budget alert setup because budget_amount is empty."
+                    exit 0
+                  fi
+
+                  if ! [[ "$budget_value" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+                    echo "Skipping budget alert setup because budget_amount is not numeric after normalization: $budget_value"
+                    exit 0
+                  fi
+
+                  suffix="$(echo "${{ github.event.inputs.prefix }}" | tr -cd '[:alnum:]' | tr '[:upper:]' '[:lower:]')"
+                  if [[ -z "$suffix" ]]; then
+                    suffix="landingzone"
+                  fi
+
+                  action_group_name="ag-budget-${suffix}"
+                  action_group_short="ag${suffix:0:10}"
+                  budget_name="budget-${suffix}"
+
+                  resource_group_name="$(terraform -chdir=infra/terraform output -raw resource_group_name)"
+
+                  echo "Creating or updating action group ${action_group_name} in resource group ${resource_group_name}"
+                  az monitor action-group create \
+                    --name "$action_group_name" \
+                    --resource-group "$resource_group_name" \
+                    --short-name "$action_group_short" \
+                    --action email budgetApproval "$approved_by"
+
+                  action_group_id="$(az monitor action-group show --name "$action_group_name" --resource-group "$resource_group_name" --query id -o tsv)"
+
+                  current_year="$(date -u +%Y)"
+                  next_year="$((current_year + 1))"
+                  start_date="${current_year}-01-01T00:00:00Z"
+                  end_date="${next_year}-01-01T00:00:00Z"
+
+                  notifications_json=$(jq -n \
+                    --arg actionGroupId "$action_group_id" \
+                    --arg email "$approved_by" \
+                    '{
+                      Actual_GreaterThan_90_Percent: {
+                        enabled: true,
+                        operator: "GreaterThan",
+                        threshold: 90,
+                        contactEmails: [$email],
+                        contactGroups: [$actionGroupId],
+                        thresholdType: "Actual"
+                      },
+                      Forecasted_GreaterThan_100_Percent: {
+                        enabled: true,
+                        operator: "GreaterThan",
+                        threshold: 100,
+                        contactEmails: [$email],
+                        contactGroups: [$actionGroupId],
+                        thresholdType: "Forecasted"
+                      }
+                    }')
+
+                  time_period_json=$(jq -n \
+                    --arg startDate "$start_date" \
+                    --arg endDate "$end_date" \
+                    '{
+                      startDate: $startDate,
+                      endDate: $endDate
+                    }')
+
+                  echo "Creating or updating subscription budget ${budget_name} in subscription ${AZURE_SUBSCRIPTION_ID}"
+                  az consumption budget update \
+                    --budget-name "$budget_name" \
+                    --subscription "$AZURE_SUBSCRIPTION_ID" \
+                    --category Cost \
+                    --amount "$budget_value" \
+                    --time-grain Monthly \
+                    --time-period "$time_period_json" \
+                    --notifications "$notifications_json"
+
+            - name: Terraform Outputs
+              working-directory: infra/terraform
+              run: terraform output

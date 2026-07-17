@@ -69,3 +69,45 @@ variable "create_adev_identity" {
   type        = bool
   default     = false
 }
+
+variable "partition_key" {
+  description = "Approval ticket partition key used for tagging."
+  type        = string
+  default     = ""
+}
+
+variable "ticket_id" {
+  description = "Approval ticket ID used for tagging."
+  type        = string
+  default     = ""
+}
+
+variable "ticket_status" {
+  description = "Approval ticket status used for tagging."
+  type        = string
+  default     = ""
+}
+
+variable "ticket_scenario" {
+  description = "Approval ticket scenario used for tagging."
+  type        = string
+  default     = ""
+}
+
+variable "approved_by" {
+  description = "Approval ticket approver used for tagging."
+  type        = string
+  default     = ""
+}
+
+variable "approved_at_utc" {
+  description = "Approval timestamp used for tagging."
+  type        = string
+  default     = ""
+}
+
+variable "budget_amount" {
+  description = "Monthly budget amount in GBP used for tags and subscription budget automation."
+  type        = string
+  default     = ""
+}

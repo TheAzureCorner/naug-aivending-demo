@@ -29,6 +29,7 @@ def landingzone_request(req: func.HttpRequest) -> func.HttpResponse:
 			prefix=(body.get("prefix") or "").strip(),
 			architecture=architecture,
 			scenario=scenario,
+				budget_amount=(body.get("budget") or body.get("budgetAmount") or "").strip(),
 			openai_location=(body.get("openaiLocation") or "swedencentral").strip(),
 			vnet_cidr=(body.get("vnetCidr") or "10.20.0.0/16").strip(),
 			workload_subnet_cidr=(body.get("workloadSubnetCidr") or "10.20.1.0/24").strip(),
