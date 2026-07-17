@@ -206,6 +206,10 @@ async def dispatch_landing_zone(
     workload_subnet_cidr: str = "10.20.1.0/24",
     private_endpoint_subnet_cidr: str = "10.20.2.0/24",
     firewall_private_ip: str = "10.10.0.4",
+    create_new_subscription: str = "",
+    subscription_display_name: str = "",
+    subscription_alias_name: str = "",
+    billing_scope: str = "",
 ) -> dict:
     correlation_id = f"corr-{int(datetime.now().timestamp())}"
 
@@ -327,6 +331,10 @@ async def dispatch_landing_zone(
         "approved_by": _normalize(ticket.get("ApprovedBy") if ticket else ""),
         "approved_at_utc": _normalize(ticket.get("ApprovedAtUtc") if ticket else ""),
         "budget_amount": _normalize(budget_amount),
+        "create_new_subscription": "true" if _normalize(create_new_subscription).lower() in {"true", "1", "yes"} else "false",
+        "subscription_display_name": _normalize(subscription_display_name),
+        "subscription_alias_name": _normalize(subscription_alias_name),
+        "billing_scope": _normalize(billing_scope),
     }
 
     try:

@@ -85,6 +85,26 @@ on:
                 required: false
                 default: ""
                 type: string
+            create_new_subscription:
+              description: Create a new subscription via subscription alias before deployment
+              required: false
+              default: false
+              type: boolean
+            subscription_display_name:
+              description: Display name for the new subscription (required when create_new_subscription is true)
+              required: false
+              default: ""
+              type: string
+            subscription_alias_name:
+              description: Optional alias name override for new subscription vending
+              required: false
+              default: ""
+              type: string
+            billing_scope:
+              description: Billing scope for subscription alias creation (required when create_new_subscription is true)
+              required: false
+              default: ""
+              type: string
 
 permissions:
     id-token: write
@@ -119,6 +139,72 @@ jobs:
                   tenant-id: ${{ env.AZURE_TENANT_ID }}
                   subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
 
+            - name: Resolve Target Subscription
+              run: |
+                  echo "AZURE_SUBSCRIPTION_ID=${AZURE_SUBSCRIPTION_ID}" >> "$GITHUB_ENV"
+                  echo "ARM_SUBSCRIPTION_ID=${AZURE_SUBSCRIPTION_ID}" >> "$GITHUB_ENV"
+
+                  create_new_subscription="${{ github.event.inputs.create_new_subscription }}"
+                  if [[ "$create_new_subscription" != "true" ]]; then
+                    echo "Using existing deployment subscription ${AZURE_SUBSCRIPTION_ID}."
+                    exit 0
+                  fi
+
+                  billing_scope="${{ github.event.inputs.billing_scope }}"
+                  subscription_display_name="${{ github.event.inputs.subscription_display_name }}"
+                  subscription_alias_name="${{ github.event.inputs.subscription_alias_name }}"
+
+                  if [[ -z "$billing_scope" ]]; then
+                    echo "billing_scope is required when create_new_subscription is true."
+                    exit 1
+                  fi
+
+                  if [[ -z "$subscription_display_name" ]]; then
+                    echo "subscription_display_name is required when create_new_subscription is true."
+                    exit 1
+                  fi
+
+                  alias_suffix="$(echo "${{ github.event.inputs.prefix }}-${GITHUB_RUN_ID}" | tr -cd '[:alnum:]-' | tr '[:upper:]' '[:lower:]')"
+                  alias_suffix="${alias_suffix:0:80}"
+
+                  if [[ -n "$subscription_alias_name" ]]; then
+                    alias_name="$subscription_alias_name"
+                  else
+                    alias_name="lz-${alias_suffix}"
+                  fi
+
+                  existing_subscription_id="$(az account alias show --name "$alias_name" --query "properties.subscriptionId" -o tsv 2>/dev/null || true)"
+
+                  if [[ -n "$existing_subscription_id" && "$existing_subscription_id" != "null" ]]; then
+                    echo "Reusing existing subscription alias ${alias_name} with subscription ${existing_subscription_id}."
+                    target_subscription_id="$existing_subscription_id"
+                  else
+                    echo "Creating subscription alias ${alias_name}."
+                    az account alias create \
+                      --name "$alias_name" \
+                      --billing-scope "$billing_scope" \
+                      --display-name "$subscription_display_name" \
+                      --workload Production
+
+                    target_subscription_id=""
+                    for _ in {1..30}; do
+                      target_subscription_id="$(az account alias show --name "$alias_name" --query "properties.subscriptionId" -o tsv 2>/dev/null || true)"
+                      if [[ -n "$target_subscription_id" && "$target_subscription_id" != "null" ]]; then
+                        break
+                      fi
+                      sleep 20
+                    done
+
+                    if [[ -z "$target_subscription_id" || "$target_subscription_id" == "null" ]]; then
+                      echo "Subscription alias ${alias_name} did not return a subscriptionId in time."
+                      exit 1
+                    fi
+                  fi
+
+                  echo "AZURE_SUBSCRIPTION_ID=${target_subscription_id}" >> "$GITHUB_ENV"
+                  echo "ARM_SUBSCRIPTION_ID=${target_subscription_id}" >> "$GITHUB_ENV"
+                  echo "Using target deployment subscription ${target_subscription_id}."
+
             - name: Terraform Init
               working-directory: infra/terraform
               run: terraform init -input=false
@@ -151,6 +237,8 @@ jobs:
 
             - name: Tag Subscription
               run: |
+                  az account set --subscription "$AZURE_SUBSCRIPTION_ID"
+
                   budget_value="${{ github.event.inputs.budget_amount }}"
                   budget_value="${budget_value//,/}"
                   budget_value="${budget_value//£/}"
@@ -175,6 +263,8 @@ jobs:
 
             - name: Configure Subscription Budget Alert
               run: |
+                  az account set --subscription "$AZURE_SUBSCRIPTION_ID"
+
                   approved_by="${{ github.event.inputs.approved_by }}"
                   budget_value="${{ github.event.inputs.budget_amount }}"
 

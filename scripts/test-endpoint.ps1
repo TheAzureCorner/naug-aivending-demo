@@ -41,6 +41,18 @@ Firewall private IP passed to the deployment workflow.
 .PARAMETER Budget
 Monthly budget amount in GBP passed to the deployment workflow.
 
+.PARAMETER CreateNewSubscription
+When provided, the workflow creates a new subscription before deploying.
+
+.PARAMETER SubscriptionDisplayName
+Display name used for the new subscription.
+
+.PARAMETER SubscriptionAliasName
+Optional alias name for subscription vending.
+
+.PARAMETER BillingScope
+Billing scope used when creating a new subscription alias.
+
 .PARAMETER FunctionKey
 Function key used when endpoint auth level is set to function.
 #>
@@ -64,6 +76,10 @@ param(
     [string]$PrivateEndpointSubnetCidr = "10.20.2.0/24",
     [string]$FirewallPrivateIp = "10.10.0.4",
     [string]$Budget = "",
+    [switch]$CreateNewSubscription,
+    [string]$SubscriptionDisplayName = "",
+    [string]$SubscriptionAliasName = "",
+    [string]$BillingScope = "",
     [string]$FunctionKey
 )
 

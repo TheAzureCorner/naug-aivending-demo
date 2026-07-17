@@ -128,10 +128,15 @@ This seeds three tickets:
 
 # If auth level is function, include function key
 ./scripts/request-landingzone.ps1 -FunctionBaseUrl https://<function-app>.azurewebsites.net -TicketId INC-2026-0001 -PartitionKey naug-demo -Scenario baseline -Architecture baseline -FunctionKey <function-key>
+
+# Create a brand new subscription first, then deploy into it
+./scripts/request-landingzone.ps1 -FunctionBaseUrl https://<function-app>.azurewebsites.net -TicketId INC-2026-0001 -PartitionKey naug-demo -Scenario baseline -Architecture baseline -CreateNewSubscription -SubscriptionDisplayName "naug-demo-lz-001" -BillingScope "/providers/Microsoft.Billing/billingAccounts/<billing-account>/billingProfiles/<profile>/invoiceSections/<section>" -FunctionKey <function-key>
 ```
 
 Try all three ticket IDs to demonstrate approve/deny/pending behaviors and conditional workflow dispatch.
 On success, the response includes `workflowDispatch.run.url` when the workflow run is discovered.
+
+If `-CreateNewSubscription` is used, include both `-SubscriptionDisplayName` and `-BillingScope`.
 
 ## Notes
 

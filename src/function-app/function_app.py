@@ -22,6 +22,10 @@ def landingzone_request(req: func.HttpRequest) -> func.HttpResponse:
 	architecture = (body.get("architecture") or "").strip().lower()
 	scenario = (body.get("scenario") or "").strip().lower()
 
+	create_new_subscription = body.get("createNewSubscription")
+	if create_new_subscription is None:
+		create_new_subscription = body.get("create_new_subscription")
+
 	result = asyncio.run(
 		dispatch_landing_zone(
 			ticket_id=(body.get("ticketId") or "").strip(),
@@ -29,12 +33,16 @@ def landingzone_request(req: func.HttpRequest) -> func.HttpResponse:
 			prefix=(body.get("prefix") or "").strip(),
 			architecture=architecture,
 			scenario=scenario,
-				budget_amount=(body.get("budget") or body.get("budgetAmount") or "").strip(),
+			budget_amount=(body.get("budget") or body.get("budgetAmount") or "").strip(),
 			openai_location=(body.get("openaiLocation") or "swedencentral").strip(),
 			vnet_cidr=(body.get("vnetCidr") or "10.20.0.0/16").strip(),
 			workload_subnet_cidr=(body.get("workloadSubnetCidr") or "10.20.1.0/24").strip(),
 			private_endpoint_subnet_cidr=(body.get("privateEndpointSubnetCidr") or "10.20.2.0/24").strip(),
 			firewall_private_ip=(body.get("firewallPrivateIp") or "10.10.0.4").strip(),
+			create_new_subscription=str(create_new_subscription) if create_new_subscription is not None else "",
+			subscription_display_name=(body.get("subscriptionDisplayName") or body.get("subscription_display_name") or "").strip(),
+			subscription_alias_name=(body.get("subscriptionAliasName") or body.get("subscription_alias_name") or "").strip(),
+			billing_scope=(body.get("billingScope") or body.get("billing_scope") or "").strip(),
 		)
 	)
 
