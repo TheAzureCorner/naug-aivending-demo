@@ -159,6 +159,23 @@ jobs:
                     exit 1
                   fi
 
+                  # Prevent common placeholder values and enforce known scope shapes.
+                  if [[ "$billing_scope" == *"<"* || "$billing_scope" == *">"* ]]; then
+                    echo "billing_scope appears to contain placeholders. Provide a real scope value."
+                    echo "Valid examples:"
+                    echo "  /providers/Microsoft.Billing/billingAccounts/<id>/billingProfiles/<id>/invoiceSections/<id>"
+                    echo "  /providers/Microsoft.Billing/billingAccounts/<id>/enrollmentAccounts/<id>"
+                    exit 1
+                  fi
+
+                  if [[ ! "$billing_scope" =~ ^/providers/Microsoft\.Billing/billingAccounts/[^/]+/(billingProfiles/[^/]+/invoiceSections/[^/]+|enrollmentAccounts/[^/]+)$ ]]; then
+                    echo "billing_scope format is invalid: $billing_scope"
+                    echo "Expected one of:"
+                    echo "  /providers/Microsoft.Billing/billingAccounts/<id>/billingProfiles/<id>/invoiceSections/<id>"
+                    echo "  /providers/Microsoft.Billing/billingAccounts/<id>/enrollmentAccounts/<id>"
+                    exit 1
+                  fi
+
                   if [[ -z "$subscription_display_name" ]]; then
                     echo "subscription_display_name is required when create_new_subscription is true."
                     exit 1
