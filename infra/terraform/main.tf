@@ -10,7 +10,7 @@ locals {
   architecture_type_normalized = lower(var.architecture_type)
   is_ai_architecture           = local.architecture_type_normalized == "ai"
 
-  rg_name               = "rg-${var.prefix}-poc-${var.location}-001"
+  rg_name               = "rg-${var.prefix}-poc-${var.location}-${random_string.suffix.result}"
   plan_name             = "asp-${var.prefix}-${var.location}-001"
   ai_name               = "appi-${var.prefix}-${var.location}-001"
   func_name             = "func-${var.prefix}-${random_string.suffix.result}"
@@ -171,44 +171,52 @@ resource "azurerm_key_vault" "app" {
 }
 
 resource "azuread_application" "adev" {
+  count            = var.create_adev_identity ? 1 : 0
   display_name     = local.adev_sp_display_name
   sign_in_audience = "AzureADMyOrg"
 }
 
 resource "azuread_service_principal" "adev" {
-  client_id = azuread_application.adev.client_id
+  count     = var.create_adev_identity ? 1 : 0
+  client_id = azuread_application.adev[0].client_id
 }
 
 resource "azuread_application_password" "adev" {
-  application_id    = azuread_application.adev.id
+  count             = var.create_adev_identity ? 1 : 0
+  application_id    = azuread_application.adev[0].id
   end_date_relative = "8760h"
 }
 
 resource "azurerm_role_assignment" "adev_rg_role" {
+  count                = var.create_adev_identity ? 1 : 0
   scope                = azurerm_resource_group.this.id
   role_definition_name = var.adev_sp_role_definition_name
-  principal_id         = azuread_service_principal.adev.object_id
+  principal_id         = azuread_service_principal.adev[0].object_id
 }
 
 resource "azurerm_key_vault_secret" "adev_sp_client_id" {
+  count        = var.create_adev_identity ? 1 : 0
   name         = local.adev_sp_client_id_secret_name
-  value        = azuread_application.adev.client_id
+  value        = azuread_application.adev[0].client_id
   key_vault_id = azurerm_key_vault.app.id
 }
 
 resource "azurerm_key_vault_secret" "adev_sp_client_secret" {
+  count        = var.create_adev_identity ? 1 : 0
   name         = local.adev_sp_client_secret_name
-  value        = azuread_application_password.adev.value
+  value        = azuread_application_password.adev[0].value
   key_vault_id = azurerm_key_vault.app.id
 }
 
 resource "azurerm_key_vault_secret" "adev_sp_tenant_id" {
+  count        = var.create_adev_identity ? 1 : 0
   name         = local.adev_sp_tenant_id_secret_name
   value        = data.azurerm_client_config.current.tenant_id
   key_vault_id = azurerm_key_vault.app.id
 }
 
 resource "azurerm_key_vault_secret" "adev_sp_subscription_id" {
+  count        = var.create_adev_identity ? 1 : 0
   name         = local.adev_sp_subscription_secret_name
   value        = data.azurerm_client_config.current.subscription_id
   key_vault_id = azurerm_key_vault.app.id

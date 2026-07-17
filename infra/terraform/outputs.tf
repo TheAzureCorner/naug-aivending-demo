@@ -43,18 +43,18 @@ output "openai_name" {
 }
 
 output "adev_service_principal_client_id" {
-  value = azuread_application.adev.client_id
+  value = try(azuread_application.adev[0].client_id, null)
 }
 
 output "adev_service_principal_object_id" {
-  value = azuread_service_principal.adev.object_id
+  value = try(azuread_service_principal.adev[0].object_id, null)
 }
 
 output "adev_key_vault_secret_names" {
-  value = {
-    client_id       = azurerm_key_vault_secret.adev_sp_client_id.name
-    client_secret   = azurerm_key_vault_secret.adev_sp_client_secret.name
-    tenant_id       = azurerm_key_vault_secret.adev_sp_tenant_id.name
-    subscription_id = azurerm_key_vault_secret.adev_sp_subscription_id.name
-  }
+  value = var.create_adev_identity ? {
+    client_id       = azurerm_key_vault_secret.adev_sp_client_id[0].name
+    client_secret   = azurerm_key_vault_secret.adev_sp_client_secret[0].name
+    tenant_id       = azurerm_key_vault_secret.adev_sp_tenant_id[0].name
+    subscription_id = azurerm_key_vault_secret.adev_sp_subscription_id[0].name
+  } : null
 }

@@ -63,3 +63,9 @@ variable "adev_sp_role_definition_name" {
   type        = string
   default     = "Contributor"
 }
+
+variable "create_adev_identity" {
+  description = "Whether to create the ADev Entra app, service principal, role assignment, and related Key Vault secrets."
+  type        = bool
+  default     = false
+}
