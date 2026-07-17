@@ -26,6 +26,10 @@ def landingzone_request(req: func.HttpRequest) -> func.HttpResponse:
 	if create_new_subscription is None:
 		create_new_subscription = body.get("create_new_subscription")
 
+	create_adev_identity = body.get("createAdevIdentity")
+	if create_adev_identity is None:
+		create_adev_identity = body.get("create_adev_identity")
+
 	result = asyncio.run(
 		dispatch_landing_zone(
 			ticket_id=(body.get("ticketId") or "").strip(),
@@ -39,6 +43,7 @@ def landingzone_request(req: func.HttpRequest) -> func.HttpResponse:
 			workload_subnet_cidr=(body.get("workloadSubnetCidr") or "10.20.1.0/24").strip(),
 			private_endpoint_subnet_cidr=(body.get("privateEndpointSubnetCidr") or "10.20.2.0/24").strip(),
 			firewall_private_ip=(body.get("firewallPrivateIp") or "10.10.0.4").strip(),
+			create_adev_identity=str(create_adev_identity) if create_adev_identity is not None else "",
 			create_new_subscription=str(create_new_subscription) if create_new_subscription is not None else "",
 			subscription_display_name=(body.get("subscriptionDisplayName") or body.get("subscription_display_name") or "").strip(),
 			subscription_alias_name=(body.get("subscriptionAliasName") or body.get("subscription_alias_name") or "").strip(),

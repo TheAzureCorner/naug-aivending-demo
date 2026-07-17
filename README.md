@@ -131,12 +131,21 @@ This seeds three tickets:
 
 # Create a brand new subscription first, then deploy into it
 ./scripts/request-landingzone.ps1 -FunctionBaseUrl https://<function-app>.azurewebsites.net -TicketId INC-2026-0001 -PartitionKey naug-demo -Scenario baseline -Architecture baseline -CreateNewSubscription -SubscriptionDisplayName "naug-demo-lz-001" -BillingScope "/providers/Microsoft.Billing/billingAccounts/<billing-account>/billingProfiles/<profile>/invoiceSections/<section>" -FunctionKey <function-key>
+
+# Create subscription + force app registration and Key Vault secrets
+./scripts/request-landingzone.ps1 -FunctionBaseUrl https://<function-app>.azurewebsites.net -TicketId INC-2026-0001 -PartitionKey naug-demo -Scenario baseline -Architecture baseline -CreateNewSubscription -SubscriptionDisplayName "naug-demo-lz-001" -BillingScope "/providers/Microsoft.Billing/billingAccounts/<billing-account>/billingProfiles/<profile>/invoiceSections/<section>" -CreateAdevIdentity -FunctionKey <function-key>
 ```
 
 Try all three ticket IDs to demonstrate approve/deny/pending behaviors and conditional workflow dispatch.
 On success, the response includes `workflowDispatch.run.url` when the workflow run is discovered.
 
 If `-CreateNewSubscription` is used, include both `-SubscriptionDisplayName` and `-BillingScope`.
+For new subscriptions, app registration creation is automatically enabled and values are written to the vended Key Vault using these secret names:
+
+- `adev-sp-client-id`
+- `adev-sp-client-secret`
+- `adev-sp-tenant-id`
+- `adev-sp-subscription-id`
 
 ## Notes
 

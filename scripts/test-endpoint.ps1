@@ -41,6 +41,9 @@ Firewall private IP passed to the deployment workflow.
 .PARAMETER Budget
 Monthly budget amount in GBP passed to the deployment workflow.
 
+.PARAMETER CreateAdevIdentity
+When provided, creates an Entra app registration and stores values in the vended Key Vault.
+
 .PARAMETER CreateNewSubscription
 When provided, the workflow creates a new subscription before deploying.
 
@@ -76,6 +79,7 @@ param(
     [string]$PrivateEndpointSubnetCidr = "10.20.2.0/24",
     [string]$FirewallPrivateIp = "10.10.0.4",
     [string]$Budget = "",
+    [switch]$CreateAdevIdentity,
     [switch]$CreateNewSubscription,
     [string]$SubscriptionDisplayName = "",
     [string]$SubscriptionAliasName = "",

@@ -212,6 +212,11 @@ jobs:
             - name: Terraform Plan
               working-directory: infra/terraform
               run: |
+                  effective_create_adev_identity="${{ github.event.inputs.create_adev_identity }}"
+                  if [[ "${{ github.event.inputs.create_new_subscription }}" == "true" ]]; then
+                    effective_create_adev_identity="true"
+                  fi
+
                   terraform plan -input=false \
                     -var="prefix=${{ github.event.inputs.prefix }}" \
                     -var="architecture_type=${{ github.event.inputs.architecture }}" \
@@ -221,7 +226,7 @@ jobs:
                     -var="workload_subnet_cidr=${{ github.event.inputs.workload_subnet_cidr }}" \
                     -var="private_endpoint_subnet_cidr=${{ github.event.inputs.private_endpoint_subnet_cidr }}" \
                     -var="firewall_private_ip=${{ github.event.inputs.firewall_private_ip }}" \
-                    -var="create_adev_identity=${{ github.event.inputs.create_adev_identity }}" \
+                    -var="create_adev_identity=${effective_create_adev_identity}" \
                     -var="ticket_id=${{ github.event.inputs.ticket_id }}" \
                     -var="ticket_status=${{ github.event.inputs.ticket_status }}" \
                     -var="partition_key=${{ github.event.inputs.ticket_partition_key }}" \
