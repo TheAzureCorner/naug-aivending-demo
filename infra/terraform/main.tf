@@ -64,6 +64,7 @@ resource "azurerm_resource_group" "this" {
 }
 
 resource "azurerm_storage_account" "approvals" {
+  count                           = var.deploy_decision_engine_resources ? 1 : 0
   name                            = local.storage_name
   resource_group_name             = azurerm_resource_group.this.name
   location                        = azurerm_resource_group.this.location
@@ -96,11 +97,11 @@ resource "azurerm_subnet" "workload" {
 }
 
 resource "azurerm_subnet" "private_endpoints" {
-  name                                      = local.endpoint_subnet_name
-  resource_group_name                       = azurerm_resource_group.this.name
-  virtual_network_name                      = azurerm_virtual_network.app_lz.name
-  address_prefixes                          = [var.private_endpoint_subnet_cidr]
-  private_endpoint_network_policies_enabled = false
+  name                              = local.endpoint_subnet_name
+  resource_group_name               = azurerm_resource_group.this.name
+  virtual_network_name              = azurerm_virtual_network.app_lz.name
+  address_prefixes                  = [var.private_endpoint_subnet_cidr]
+  private_endpoint_network_policies = "Disabled"
 }
 
 resource "azurerm_network_security_group" "workload" {
@@ -173,6 +174,7 @@ resource "azurerm_key_vault" "app" {
   network_acls {
     default_action = "Deny"
     bypass         = "AzureServices"
+    ip_rules       = var.key_vault_allowed_ip_ranges
   }
 
   access_policy {
@@ -352,11 +354,13 @@ resource "azurerm_private_endpoint" "openai" {
 }
 
 resource "azurerm_storage_table" "approvals" {
+  count                = var.deploy_decision_engine_resources ? 1 : 0
   name                 = local.table_name
-  storage_account_name = azurerm_storage_account.approvals.name
+  storage_account_name = azurerm_storage_account.approvals[0].name
 }
 
 resource "azurerm_service_plan" "this" {
+  count               = var.deploy_decision_engine_resources ? 1 : 0
   name                = local.plan_name
   resource_group_name = azurerm_resource_group.this.name
   location            = azurerm_resource_group.this.location
@@ -365,6 +369,7 @@ resource "azurerm_service_plan" "this" {
 }
 
 resource "azurerm_application_insights" "this" {
+  count               = var.deploy_decision_engine_resources ? 1 : 0
   name                = local.ai_name
   location            = azurerm_resource_group.this.location
   resource_group_name = azurerm_resource_group.this.name
@@ -372,12 +377,13 @@ resource "azurerm_application_insights" "this" {
 }
 
 resource "azurerm_linux_function_app" "this" {
+  count                      = var.deploy_decision_engine_resources ? 1 : 0
   name                       = local.func_name
   resource_group_name        = azurerm_resource_group.this.name
   location                   = azurerm_resource_group.this.location
-  service_plan_id            = azurerm_service_plan.this.id
-  storage_account_name       = azurerm_storage_account.approvals.name
-  storage_account_access_key = azurerm_storage_account.approvals.primary_access_key
+  service_plan_id            = azurerm_service_plan.this[0].id
+  storage_account_name       = azurerm_storage_account.approvals[0].name
+  storage_account_access_key = azurerm_storage_account.approvals[0].primary_access_key
 
   identity {
     type = "SystemAssigned"
@@ -394,18 +400,19 @@ resource "azurerm_linux_function_app" "this" {
     SCM_DO_BUILD_DURING_DEPLOYMENT = "true"
     ENABLE_ORYX_BUILD              = "true"
 
-    APPROVAL_STORAGE_ACCOUNT_NAME = azurerm_storage_account.approvals.name
-    APPROVAL_TABLE_NAME           = azurerm_storage_table.approvals.name
+    APPROVAL_STORAGE_ACCOUNT_NAME = azurerm_storage_account.approvals[0].name
+    APPROVAL_TABLE_NAME           = azurerm_storage_table.approvals[0].name
 
-    APPINSIGHTS_INSTRUMENTATIONKEY        = azurerm_application_insights.this.instrumentation_key
-    APPLICATIONINSIGHTS_CONNECTION_STRING = azurerm_application_insights.this.connection_string
+    APPINSIGHTS_INSTRUMENTATIONKEY        = azurerm_application_insights.this[0].instrumentation_key
+    APPLICATIONINSIGHTS_CONNECTION_STRING = azurerm_application_insights.this[0].connection_string
   }
 }
 
 resource "azurerm_role_assignment" "function_storage_table_contributor" {
-  scope                = azurerm_storage_account.approvals.id
+  count                = var.deploy_decision_engine_resources ? 1 : 0
+  scope                = azurerm_storage_account.approvals[0].id
   role_definition_name = "Storage Table Data Contributor"
-  principal_id         = azurerm_linux_function_app.this.identity[0].principal_id
+  principal_id         = azurerm_linux_function_app.this[0].identity[0].principal_id
 }
 
 data "azurerm_client_config" "current" {}

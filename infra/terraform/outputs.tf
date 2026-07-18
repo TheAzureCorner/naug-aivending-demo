@@ -7,15 +7,15 @@ output "architecture_type" {
 }
 
 output "function_app_name" {
-  value = azurerm_linux_function_app.this.name
+  value = try(azurerm_linux_function_app.this[0].name, null)
 }
 
 output "approval_storage_account_name" {
-  value = azurerm_storage_account.approvals.name
+  value = try(azurerm_storage_account.approvals[0].name, null)
 }
 
 output "approval_table_name" {
-  value = azurerm_storage_table.approvals.name
+  value = try(azurerm_storage_table.approvals[0].name, null)
 }
 
 output "vnet_name" {

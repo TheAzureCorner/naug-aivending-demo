@@ -111,3 +111,15 @@ variable "budget_amount" {
   type        = string
   default     = ""
 }
+
+variable "key_vault_allowed_ip_ranges" {
+  description = "IPv4 CIDR ranges allowed to access Key Vault data plane during provisioning."
+  type        = list(string)
+  default     = []
+}
+
+variable "deploy_decision_engine_resources" {
+  description = "Whether Terraform should deploy the decision-engine Function App and its approval data resources. Keep false when CLI owns decision-engine provisioning."
+  type        = bool
+  default     = false
+}
