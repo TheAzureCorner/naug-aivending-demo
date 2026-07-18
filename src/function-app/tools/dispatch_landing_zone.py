@@ -210,7 +210,6 @@ async def dispatch_landing_zone(
     create_new_subscription: str = "",
     subscription_display_name: str = "",
     subscription_alias_name: str = "",
-    billing_scope: str = "",
 ) -> dict:
     correlation_id = f"corr-{int(datetime.now().timestamp())}"
 
@@ -334,12 +333,10 @@ async def dispatch_landing_zone(
         "budget_amount": _normalize(budget_amount),
         "create_adev_identity": "true"
         if _normalize(create_adev_identity).lower() in {"true", "1", "yes"}
-        or _normalize(create_new_subscription).lower() in {"true", "1", "yes"}
         else "false",
         "create_new_subscription": "true" if _normalize(create_new_subscription).lower() in {"true", "1", "yes"} else "false",
         "subscription_display_name": _normalize(subscription_display_name),
         "subscription_alias_name": _normalize(subscription_alias_name),
-        "billing_scope": _normalize(billing_scope),
     }
 
     try:

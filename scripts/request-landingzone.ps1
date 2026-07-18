@@ -54,9 +54,6 @@ Display name used for the new subscription.
 .PARAMETER SubscriptionAliasName
 Optional alias name for subscription vending.
 
-.PARAMETER BillingScope
-Billing scope used when creating a new subscription alias.
-
 .PARAMETER FunctionKey
 Function key used when endpoint auth level is set to function.
 #>
@@ -84,7 +81,6 @@ param(
     [switch]$CreateNewSubscription,
     [string]$SubscriptionDisplayName = "",
     [string]$SubscriptionAliasName = "",
-    [string]$BillingScope = "",
     [string]$FunctionKey
 )
 
@@ -107,7 +103,6 @@ $payload = @{
     createNewSubscription     = [bool]$CreateNewSubscription
     subscriptionDisplayName   = $SubscriptionDisplayName
     subscriptionAliasName     = $SubscriptionAliasName
-    billingScope              = $BillingScope
 } | ConvertTo-Json
 
 $headers = @{}

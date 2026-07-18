@@ -47,7 +47,6 @@ def landingzone_request(req: func.HttpRequest) -> func.HttpResponse:
 			create_new_subscription=str(create_new_subscription) if create_new_subscription is not None else "",
 			subscription_display_name=(body.get("subscriptionDisplayName") or body.get("subscription_display_name") or "").strip(),
 			subscription_alias_name=(body.get("subscriptionAliasName") or body.get("subscription_alias_name") or "").strip(),
-			billing_scope=(body.get("billingScope") or body.get("billing_scope") or "").strip(),
 		)
 	)
 

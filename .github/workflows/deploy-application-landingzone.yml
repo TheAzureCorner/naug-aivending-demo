@@ -100,11 +100,6 @@ on:
                 required: false
                 default: ""
                 type: string
-            billing_scope:
-                description: Billing scope for subscription alias creation (required when create_new_subscription is true)
-                required: false
-                default: ""
-                type: string
 
 permissions:
     id-token: write
@@ -150,12 +145,16 @@ jobs:
                     exit 0
                   fi
 
-                  billing_scope="${{ github.event.inputs.billing_scope }}"
+                  billing_scope="${{ secrets['AZURE_BILLING_SCOPE'] }}"
+                  if [[ -z "$billing_scope" ]]; then
+                    billing_scope="${{ vars['AZURE_BILLING_SCOPE'] }}"
+                  fi
+
                   subscription_display_name="${{ github.event.inputs.subscription_display_name }}"
                   subscription_alias_name="${{ github.event.inputs.subscription_alias_name }}"
 
                   if [[ -z "$billing_scope" ]]; then
-                    echo "billing_scope is required when create_new_subscription is true."
+                    echo "AZURE_BILLING_SCOPE must be configured as a repository secret or variable when create_new_subscription is true."
                     exit 1
                   fi
 
@@ -163,14 +162,16 @@ jobs:
                   if [[ "$billing_scope" == *"<"* || "$billing_scope" == *">"* ]]; then
                     echo "billing_scope appears to contain placeholders. Provide a real scope value."
                     echo "Valid examples:"
+                    echo "  /providers/Microsoft.Billing/billingAccounts/<id>/billingProfiles/<id>"
                     echo "  /providers/Microsoft.Billing/billingAccounts/<id>/billingProfiles/<id>/invoiceSections/<id>"
                     echo "  /providers/Microsoft.Billing/billingAccounts/<id>/enrollmentAccounts/<id>"
                     exit 1
                   fi
 
-                  if [[ ! "$billing_scope" =~ ^/providers/Microsoft\.Billing/billingAccounts/[^/]+/(billingProfiles/[^/]+/invoiceSections/[^/]+|enrollmentAccounts/[^/]+)$ ]]; then
+                  if [[ ! "$billing_scope" =~ ^/providers/Microsoft\.Billing/billingAccounts/[^/]+/(billingProfiles/[^/]+(/invoiceSections/[^/]+)?|enrollmentAccounts/[^/]+)$ ]]; then
                     echo "billing_scope format is invalid: $billing_scope"
                     echo "Expected one of:"
+                    echo "  /providers/Microsoft.Billing/billingAccounts/<id>/billingProfiles/<id>"
                     echo "  /providers/Microsoft.Billing/billingAccounts/<id>/billingProfiles/<id>/invoiceSections/<id>"
                     echo "  /providers/Microsoft.Billing/billingAccounts/<id>/enrollmentAccounts/<id>"
                     exit 1
@@ -222,6 +223,29 @@ jobs:
                   echo "ARM_SUBSCRIPTION_ID=${target_subscription_id}" >> "$GITHUB_ENV"
                   echo "Using target deployment subscription ${target_subscription_id}."
 
+            - name: Resolve GitHub Actions Egress IP Ranges for Key Vault
+              run: |
+                  github_meta_json="$(curl -fsSL https://api.github.com/meta || true)"
+                  if [[ -z "$github_meta_json" ]]; then
+                    echo "Could not retrieve GitHub meta endpoint. Failing to avoid creating Key Vault without runner allow-list."
+                    exit 1
+                  fi
+
+                  github_actions_ip_ranges_json="$(echo "$github_meta_json" | jq -c '[.actions[]? | select(type == "string") | select(test("^[0-9]{1,3}(\\.[0-9]{1,3}){3}/[0-9]{1,2}$"))]')"
+
+                  if [[ -z "$github_actions_ip_ranges_json" || "$github_actions_ip_ranges_json" == "null" ]]; then
+                    github_actions_ip_ranges_json="[]"
+                  fi
+
+                  github_actions_ip_range_count="$(echo "$github_actions_ip_ranges_json" | jq 'length')"
+                  if [[ "$github_actions_ip_range_count" -eq 0 ]]; then
+                    echo "Resolved 0 GitHub Actions IPv4 ranges. Failing to avoid creating Key Vault without runner allow-list."
+                    exit 1
+                  fi
+
+                  echo "Resolved ${github_actions_ip_range_count} GitHub Actions IPv4 ranges for Key Vault firewall rules."
+                  echo "TF_VAR_key_vault_allowed_ip_ranges=${github_actions_ip_ranges_json}" >> "$GITHUB_ENV"
+
             - name: Terraform Init
               working-directory: infra/terraform
               run: terraform init -input=false
@@ -230,8 +254,8 @@ jobs:
               working-directory: infra/terraform
               run: |
                   effective_create_adev_identity="${{ github.event.inputs.create_adev_identity }}"
-                  if [[ "${{ github.event.inputs.create_new_subscription }}" == "true" ]]; then
-                    effective_create_adev_identity="true"
+                  if [[ "$effective_create_adev_identity" != "true" ]]; then
+                    echo "ADev identity creation is disabled for this run."
                   fi
 
                   terraform plan -input=false \
