@@ -5,7 +5,16 @@
 ![AzureRM](https://img.shields.io/badge/azurerm-5.x-0078D4?logo=microsoftazure&logoColor=white)
 ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-OIDC-2088FF?logo=githubactions&logoColor=white)
 
-Turn an approved ticket into a ready-to-use application landing zone - optionally in a brand-new subscription - in minutes rather than days. **An Azure Function checks the approval, GitHub Actions does the vending, and Terraform builds a private-by-default landing zone with optional Azure OpenAI.**
+Turn an approved ticket into a ready-to-use application landing zone - optionally in a brand-new subscription - in minutes rather than days. **An Azure Function checks the approval, GitHub Actions does the vending, and Terraform builds a governed, private-by-default foundation that application teams can inherit and build on.**
+
+This lab demonstrates a small, practical **AI-ready subscription vending** pattern:
+
+- **Foundation layer:** governance tags, a subscription budget, networking, private connectivity, storage and secrets.
+- **Application inheritance layer:** an optional application identity and a private application storage account.
+- **AI inheritance layer:** an optional Azure OpenAI account with Microsoft Entra ID authentication, no API key and no model deployment.
+- **Day-one hand-off:** product teams receive the resource group, networking, Key Vault, storage and AI endpoints needed to start building, with approval and deployment decisions retained as evidence.
+
+The AI profile is infrastructure for an AI workload, not a deployed model or finished application. Teams can then add an application, model deployment, agent runtime, evaluation pipeline and observability in the inherited landing zone.
 
 > [!IMPORTANT]
 > This is a **demo**, not a vending platform. Anyone who can run the workflow directly can skip the approval check. Keep the repo, the Function key and the approval table locked down. See [demo boundaries](docs/pipeline.md#-demo-boundaries).
@@ -17,8 +26,9 @@ Turn an approved ticket into a ready-to-use application landing zone - optionall
 - **Subscription vending** - create a subscription from code with an Azure subscription alias
 - **Approval-gated automation** - a Function only starts the pipeline for approved tickets
 - **OIDC sign-in** - GitHub Actions reaches Azure with no stored passwords
-- **Private by default** - storage, Key Vault and Azure OpenAI only reachable through private endpoints
+- **Private by design** - storage and Azure OpenAI have public access disabled; private endpoints and private DNS support private connectivity
 - **Governance on day one** - ticket tags and a budget alert on every vended subscription
+- **AI-ready inheritance** - a private Azure OpenAI foundation is ready for product teams to extend
 
 ---
 
@@ -26,43 +36,32 @@ Turn an approved ticket into a ready-to-use application landing zone - optionall
 
 ```mermaid
 flowchart LR
-    U["👤 Requester"] -->|"ticket + inputs"| FA["⚡ Approval Function"]
-    FA <-->|"look up ticket"| TS[("📋 ApprovalTickets<br/>Table Storage")]
-    FA -->|"approved only"| GH["🏗️ GitHub Actions<br/>vend workflow"]
-    GH -->|"OIDC"| SUB{"New<br/>subscription?"}
-    SUB -->|"yes"| ALIAS["🧾 Subscription alias"]
-    SUB -->|"no"| TF
-    ALIAS --> TF["🧱 Terraform apply"]
+    Requester[Requester] -->|Ticket and inputs| Function[Approval Function]
+    Function -->|Lookup| Tickets[(Approval tickets)]
+    Function -->|Approved only| Actions[GitHub Actions]
+    Actions -->|OIDC| Subscription{Existing or new subscription}
+    Subscription --> Terraform[Terraform plan and apply]
 
-    subgraph LZ["Vended resource group"]
-        direction TB
-        VNET["🌐 VNet<br/>workload + private endpoint subnets"]
-        NSG["🛡️ NSG + route table<br/>0.0.0.0/0 → firewall IP"]
-        ST["🗄️ Storage<br/>no public access, no keys"]
-        KV["🔐 Key Vault<br/>RBAC, purge protection"]
-        AOAI["🤖 Azure OpenAI<br/>ai profile only"]
-        ADEV["🪪 ADev identity<br/>optional"]
+    subgraph LandingZone[Vended landing zone]
+        Network[VNet, subnets, NSG and route table]
+        Storage[Private storage account]
+        KeyVault[Key Vault with RBAC]
+        OpenAI[Azure OpenAI account]
+        Identity[Optional application identity]
     end
 
-    TF --> LZ
-    GH --> GOV["🏷️ Tags + 💷 budget alert"]
-
-    classDef ci fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
-    classDef cd fill:#dcfce7,stroke:#16a34a,color:#14532d
-    classDef gate fill:#fef9c3,stroke:#ca8a04,color:#713f12
-    class FA,TS gate
-    class GH,SUB,ALIAS,TF ci
-    class VNET,NSG,ST,KV,AOAI,ADEV,GOV cd
+    Terraform --> LandingZone
+    Actions --> Governance[Subscription tags and budget]
 ```
 
-| Profile | Resources |
+| Profile | Resources inherited by the product team |
 | --- | --- |
-| `baseline` | Resource group, VNet with workload and private endpoint subnets, NSG, route table, storage account, Key Vault, private endpoints and private DNS zones |
-| `ai` | Everything in `baseline`, plus an Azure OpenAI account with its own private endpoint and DNS zone. No model is deployed |
+| `baseline` | Resource group, VNet, workload and private endpoint subnets, NSG, route table, private storage account, Key Vault, private endpoints and private DNS zones |
+| `ai` | Everything in `baseline`, plus a Microsoft Entra ID-only Azure OpenAI account with a private endpoint and private DNS zone. No model is deployed |
 
-Storage, Key Vault and Azure OpenAI have public access turned off and use Microsoft Entra ID only - no storage keys or API keys. The default route points at a firewall IP (`10.10.0.4`) that this lab **doesn't create**, along with any peering or DNS forwarding; bring your own hub for real traffic.
+The storage account and Azure OpenAI account disable public network access. The Key Vault public endpoint is restricted to the GitHub-hosted runner IP while Terraform writes the optional application identity secrets, and private connectivity is provided by the private endpoint. The default route sends internet-bound traffic to `10.10.0.4`, a hub firewall IP that this lab does not create. Bring your own hub network, peering and DNS forwarding for production traffic.
 
-The optional **ADev identity** is an app registration with Contributor on the resource group. Its secret lasts 90 days, lives in Key Vault and **also in Terraform state** - prefer workload identity federation outside a demo.
+The optional **ADev identity** is an app registration with Contributor on the resource group. Its secret lasts 90 days, lives in Key Vault and also in Terraform state - prefer workload identity federation outside a demo.
 
 ---
 
@@ -70,21 +69,12 @@ The optional **ADev identity** is an app registration with Contributor on the re
 
 ```mermaid
 flowchart LR
-    A["Request<br/>ticket"] --> B{"Approved and<br/>scenario matches?"}
-    B -->|No| X["Rejected"]
-    B -->|Yes| C["Dispatch<br/>workflow"]
-    C --> D["Resolve or create<br/>subscription"]
-    D --> E["Terraform<br/>plan + apply"]
-    E --> F["Tags +<br/>budget"]
-
-    classDef ci fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
-    classDef cd fill:#dcfce7,stroke:#16a34a,color:#14532d
-    classDef gate fill:#fef9c3,stroke:#ca8a04,color:#713f12
-    classDef stop fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
-    class B gate
-    class C,D ci
-    class E,F cd
-    class X stop
+    Request[Approved ticket request] --> Check{Status approved and scenario matches?}
+    Check -->|No| Reject[Reject request]
+    Check -->|Yes| Dispatch[Dispatch workflow]
+    Dispatch --> Resolve{Existing or new subscription}
+    Resolve --> Apply[Terraform plan and apply]
+    Apply --> Govern[Tag subscription and create budget]
 ```
 
 - The Function answers as soon as GitHub **accepts** the run - that's not the same as a successful deployment. Watch the run in **Actions**.
@@ -184,7 +174,8 @@ Try `INC-2026-0002` (denied), `INC-2026-0003` (pending), a ticket that doesn't e
 
 ```powershell
 ./scripts/request-landingzone.ps1 -FunctionBaseUrl $url -FunctionKey $key `
-  -TicketId INC-2026-0004 -Scenario ai -Architecture ai -Prefix naugai
+  -TicketId INC-2026-0004 -Scenario ai -Architecture ai -Prefix naugai `
+  -Location uksouth -OpenAiLocation swedencentral
 ```
 
 Use a different `-Prefix` for each landing zone - the prefix names the resources **and** the state file.
@@ -312,3 +303,15 @@ Try the Bronze, Silver and Gold challenges at the end of the [pipeline deep dive
 
 > [!NOTE]
 > This is a learning lab. For production, look at the [Azure Verified Modules subscription vending module](https://registry.terraform.io/modules/Azure/avm-ptn-alz-sub-vending/azure/latest), a real ITSM approval with a signed hand-off, an environment approval gate in GitHub, hub networking with a real firewall, and Azure Policy guardrails on the vended subscriptions.
+
+The AI profile gives product teams a private Azure OpenAI foundation to extend with a model deployment, application configuration, prompt evaluation and application telemetry. It does not create a model, API key or application endpoint. Use private connectivity and Microsoft Entra ID roles as the hand-off boundary.
+
+After vending, a team can inherit:
+
+1. The resource group and tags that identify ticket, approver and scenario.
+2. The VNet and private endpoint subnet for workloads and private services.
+3. Storage and Key Vault resources for application data and secrets.
+4. The optional application identity or its 90-day credentials.
+5. The private Azure OpenAI endpoint for an AI workload, ready for a later model deployment and role assignments.
+
+For a production inheritance flow, add workload-specific Terraform modules or pipelines, model deployment approval, policy assignments, private DNS from a central hub and monitoring. The demo intentionally provides the infrastructure baseline rather than fabricating application code or models.

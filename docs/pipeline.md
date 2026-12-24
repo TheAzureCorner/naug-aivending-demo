@@ -18,18 +18,10 @@ There's one job and one trigger. The approval happens **before** the pipeline st
 How GitHub signs in to Azure without a password:
 
 ```mermaid
-sequenceDiagram
-    autonumber
-    participant FA as Approval Function
-    participant GH as GitHub Actions
-    participant Entra as Microsoft Entra ID
-    participant Azure
-
-    FA->>GH: Dispatch workflow on main
-    GH->>Entra: Signed token for repo X, branch main
-    Entra->>Entra: Matches the federated credential?
-    Entra-->>GH: Short-lived Azure access token
-    GH->>Azure: Create subscription, terraform plan / apply
+flowchart LR
+    Function[Approval Function] -->|Dispatch from main| Actions[GitHub Actions]
+    Actions -->|OIDC signed token| Entra[Microsoft Entra ID]
+    Entra -->|Short-lived Azure token| Azure[Azure subscription and resources]
 ```
 
 No password or client secret exists anywhere. The token lasts minutes and only works from `main` of your repo.
@@ -66,7 +58,7 @@ on:
 
 | Input group | Inputs |
 | --- | --- |
-| Landing zone | `prefix`, `architecture`, `openai_location`, `create_adev_identity` |
+| Landing zone | `prefix`, `location`, `architecture`, `openai_location`, `create_adev_identity` |
 | Network | `vnet_cidr`, `workload_subnet_cidr`, `private_endpoint_subnet_cidr`, `firewall_private_ip` |
 | Ticket (become tags) | `ticket_id`, `ticket_status`, `ticket_partition_key`, `ticket_scenario`, `approved_by`, `approved_at_utc`, `budget_amount` |
 | Subscription | `create_new_subscription`, `subscription_display_name`, `subscription_alias_name` |

@@ -38,7 +38,7 @@ git push
 
 | Option | What it does |
 | --- | --- |
-| `-Location westeurope` | Use a different Azure region for the state and identity (default `uksouth`) |
+| `-Location uksouth` | Use a different Azure region for the state account and pipeline identity (the landing zone location is an independent request option) |
 | `-GitHubRepo owner/name` | Set the repo if it can't be worked out from `git remote` |
 | `-BillingScope <scope>` | Enable **new subscription** vending. MCA: `/providers/Microsoft.Billing/billingAccounts/<id>/billingProfiles/<id>/invoiceSections/<id>`. EA: `.../billingAccounts/<id>/enrollmentAccounts/<id>` |
 | `-Force` | Skip the "are you sure?" prompt |

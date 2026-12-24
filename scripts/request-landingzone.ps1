@@ -72,6 +72,7 @@ param(
     [string]$Architecture = "baseline",
     [string]$Prefix = "naugdemo",
     [string]$OpenAiLocation = "swedencentral",
+    [string]$Location = "uksouth",
     [string]$VnetCidr = "10.20.0.0/16",
     [string]$WorkloadSubnetCidr = "10.20.1.0/24",
     [string]$PrivateEndpointSubnetCidr = "10.20.2.0/24",
@@ -94,6 +95,7 @@ $payload = @{
     architecture              = $Architecture
     prefix                    = $Prefix
     openaiLocation            = $OpenAiLocation
+    location                  = $Location
     vnetCidr                  = $VnetCidr
     workloadSubnetCidr        = $WorkloadSubnetCidr
     privateEndpointSubnetCidr = $PrivateEndpointSubnetCidr
