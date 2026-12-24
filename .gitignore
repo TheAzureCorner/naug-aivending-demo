@@ -1,11 +1,38 @@
+# Terraform (commit .terraform.lock.hcl - it pins provider checksums)
 .terraform/
 *.tfstate
 *.tfstate.*
-.terraform.lock.hcl
+*.tfvars
+*.tfvars.json
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+tfplan
+*.tfplan
+
+# Python / Azure Functions
 .venv/
 __pycache__/
+*.py[cod]
 local.settings.json
-*.pyc
-*.pyo
-*.pyd
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE files
 .vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Keys
+*.pem
+*.key
+
+# Logs (includes crash.log)
+*.log

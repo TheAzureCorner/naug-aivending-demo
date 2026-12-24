@@ -1,195 +1,314 @@
-# Azure Approval-Gated Landing Zone POC
+# 🚀 AI Subscription Vending
 
-This repository contains a complete, shareable POC that demonstrates:
+[![Vend Application Landing Zone](https://github.com/TheAzureCorner/naug-aivending-demo/actions/workflows/deploy-application-landingzone.yml/badge.svg)](https://github.com/TheAzureCorner/naug-aivending-demo/actions/workflows/deploy-application-landingzone.yml)
+![Terraform](https://img.shields.io/badge/Terraform-1.17-7B42BC?logo=terraform&logoColor=white)
+![AzureRM](https://img.shields.io/badge/azurerm-5.x-0078D4?logo=microsoftazure&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-OIDC-2088FF?logo=githubactions&logoColor=white)
 
-- A request-driven landing zone workflow
-- Approval gating using Azure Table Storage
-- A Serverless Agent (Azure Functions runtime) that validates approval and dispatches deployment
-- Reproducible infrastructure creation with **Terraform** or **Azure CLI**
-- Two **application landing zone** architecture variants (`baseline` and `ai`)
+Turn an approved ticket into a ready-to-use application landing zone - optionally in a brand-new subscription - in minutes rather than days. **An Azure Function checks the approval, GitHub Actions does the vending, and Terraform builds a private-by-default landing zone with optional Azure OpenAI.**
 
-## Architecture
+> [!IMPORTANT]
+> This is a **demo**, not a vending platform. Anyone who can run the workflow directly can skip the approval check. Keep the repo, the Function key and the approval table locked down. See [demo boundaries](docs/pipeline.md#-demo-boundaries).
 
-1. Request is submitted with `ticketId`, `partitionKey`, and `scenario`.
-2. Serverless agent checks policy + approval status in `ApprovalTickets` table.
-3. If ticket is `Approved`, agent dispatches `deploy-application-landingzone.yml` with extracted payload values.
-4. If ticket is `Denied`, `Pending`, or missing, function blocks action.
+---
 
-## Application Landing Zone Variants
+## 🎯 What you'll learn
 
-- `baseline`
-  - Virtual network and workload subnet
-  - Dedicated private endpoint subnet
-  - NSG associated to workload subnet
-  - Route table associated to workload subnet with `0.0.0.0/0` routed to firewall private IP
-  - Private storage account (network access denied by default)
-  - Key Vault (network access denied by default)
-  - Private endpoints + private DNS zones for storage and Key Vault
-  - ADev service principal created and scoped to the vended resource group
-  - ADev service principal credentials stored in Key Vault for team pickup
-- `ai`
-  - Everything in `baseline`
-  - Azure OpenAI resource
-  - Private endpoint + private DNS zone for Azure OpenAI
+- **Subscription vending** - create a subscription from code with an Azure subscription alias
+- **Approval-gated automation** - a Function only starts the pipeline for approved tickets
+- **OIDC sign-in** - GitHub Actions reaches Azure with no stored passwords
+- **Private by default** - storage, Key Vault and Azure OpenAI only reachable through private endpoints
+- **Governance on day one** - ticket tags and a budget alert on every vended subscription
 
-## Repository Layout
+---
 
-- `infra/terraform` : Terraform IaC for resource creation
-- `scripts` : Azure CLI/PowerShell setup and test scripts
-- `src/function-app` : Python Azure Functions Serverless Agents source
+## 🏗️ What gets deployed
 
-## Prerequisites
+```mermaid
+flowchart LR
+    U["👤 Requester"] -->|"ticket + inputs"| FA["⚡ Approval Function"]
+    FA <-->|"look up ticket"| TS[("📋 ApprovalTickets<br/>Table Storage")]
+    FA -->|"approved only"| GH["🏗️ GitHub Actions<br/>vend workflow"]
+    GH -->|"OIDC"| SUB{"New<br/>subscription?"}
+    SUB -->|"yes"| ALIAS["🧾 Subscription alias"]
+    SUB -->|"no"| TF
+    ALIAS --> TF["🧱 Terraform apply"]
 
-- Azure CLI (`az`) logged into target tenant/subscription
-- Terraform >= 1.6
-- Azure Functions Core Tools v4
-- Python 3.11+
+    subgraph LZ["Vended resource group"]
+        direction TB
+        VNET["🌐 VNet<br/>workload + private endpoint subnets"]
+        NSG["🛡️ NSG + route table<br/>0.0.0.0/0 → firewall IP"]
+        ST["🗄️ Storage<br/>no public access, no keys"]
+        KV["🔐 Key Vault<br/>RBAC, purge protection"]
+        AOAI["🤖 Azure OpenAI<br/>ai profile only"]
+        ADEV["🪪 ADev identity<br/>optional"]
+    end
 
-## Option A: Deploy Infra with Terraform
+    TF --> LZ
+    GH --> GOV["🏷️ Tags + 💷 budget alert"]
 
-```bash
-cd infra/terraform
-terraform init
-terraform apply \
-  -var="prefix=naugdemo" \
-  -var="location=uksouth" \
-  -var="architecture_type=baseline" \
-  -var="vnet_cidr=10.20.0.0/16" \
-  -var="workload_subnet_cidr=10.20.1.0/24" \
-  -var="private_endpoint_subnet_cidr=10.20.2.0/24" \
-  -var="firewall_private_ip=10.10.0.4"
-
-# For AI application landing zone
-terraform apply \
-  -var="prefix=naugdemo" \
-  -var="location=uksouth" \
-  -var="architecture_type=ai" \
-  -var="openai_location=swedencentral"
+    classDef ci fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef cd fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef gate fill:#fef9c3,stroke:#ca8a04,color:#713f12
+    class FA,TS gate
+    class GH,SUB,ALIAS,TF ci
+    class VNET,NSG,ST,KV,AOAI,ADEV,GOV cd
 ```
 
-Capture outputs:
+| Profile | Resources |
+| --- | --- |
+| `baseline` | Resource group, VNet with workload and private endpoint subnets, NSG, route table, storage account, Key Vault, private endpoints and private DNS zones |
+| `ai` | Everything in `baseline`, plus an Azure OpenAI account with its own private endpoint and DNS zone. No model is deployed |
 
-- `resource_group_name`
-- `function_app_name`
-- `approval_storage_account_name`
-- `adev_service_principal_client_id`
-- `adev_key_vault_secret_names`
+Storage, Key Vault and Azure OpenAI have public access turned off and use Microsoft Entra ID only - no storage keys or API keys. The default route points at a firewall IP (`10.10.0.4`) that this lab **doesn't create**, along with any peering or DNS forwarding; bring your own hub for real traffic.
 
-For the ADev team, the Key Vault secret names are:
+The optional **ADev identity** is an app registration with Contributor on the resource group. Its secret lasts 90 days, lives in Key Vault and **also in Terraform state** - prefer workload identity federation outside a demo.
 
-- `adev-sp-client-id`
-- `adev-sp-client-secret`
-- `adev-sp-tenant-id`
-- `adev-sp-subscription-id`
+---
 
-Use those values together to sign in or configure your deployment tooling.
+## 🔄 How a request flows
 
-## Option B: Deploy Infra with CLI Script
+```mermaid
+flowchart LR
+    A["Request<br/>ticket"] --> B{"Approved and<br/>scenario matches?"}
+    B -->|No| X["Rejected"]
+    B -->|Yes| C["Dispatch<br/>workflow"]
+    C --> D["Resolve or create<br/>subscription"]
+    D --> E["Terraform<br/>plan + apply"]
+    E --> F["Tags +<br/>budget"]
+
+    classDef ci fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef cd fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef gate fill:#fef9c3,stroke:#ca8a04,color:#713f12
+    classDef stop fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+    class B gate
+    class C,D ci
+    class E,F cd
+    class X stop
+```
+
+- The Function answers as soon as GitHub **accepts** the run - that's not the same as a successful deployment. Watch the run in **Actions**.
+- New subscriptions, permissions and AI quota can all take time to settle. "Within a day" is the goal, not a guarantee.
+- Curious how each block works? Read the [pipeline deep dive](docs/pipeline.md).
+
+---
+
+## 💷 What it costs
+
+| Resource | Approx. price |
+| --- | --- |
+| Private endpoints (2 for `baseline`, 3 for `ai`) | Charged per hour each, plus data processed - see [Private Link pricing](https://azure.microsoft.com/pricing/details/private-link/) |
+| Private DNS zones (2 for `baseline`, 3 for `ai`) | £0.38 / zone / month |
+| Key Vault (Standard) | £0.023 per 10,000 operations |
+| Storage account, VNet, NSG, route table | Pennies while empty |
+| Azure OpenAI account (no model deployed) | Nothing until you deploy a model and use it |
+| Approval Function (Consumption plan) | Usually inside the free grant |
+
+> [!WARNING]
+> Private endpoints charge every hour they exist, and a new subscription stays on your bill until you cancel it. **Clean up at the end of every session** (step 6️⃣ below).
+
+---
+
+## ✅ Prerequisites
+
+| You need | Get it |
+| --- | --- |
+| Azure subscription where you're **Owner** | Hosts the approval Function, Terraform state and (by default) the landing zones |
+| GitHub account | Fork this repo |
+| PowerShell 7, Azure CLI, GitHub CLI, Git | Windows: `winget install Microsoft.PowerShell Microsoft.AzureCLI GitHub.cli Git.Git` <br> macOS: `brew install powershell azure-cli gh git` |
+| Azure Functions Core Tools v4 | Only to publish the approval Function - [install guide](https://learn.microsoft.com/azure/azure-functions/functions-run-local) |
+| *Optional:* billing access | To vend **new** subscriptions - an MCA invoice section or EA enrolment account |
+
+---
+
+## ⚡ Quick start
+
+### 1. Clone your fork
 
 ```powershell
-./scripts/create-poc-cli.ps1 -Prefix naugdemo -Location uksouth
+git clone https://github.com/<you>/naug-aivending-demo.git
+cd naug-aivending-demo
 ```
 
-## Deploy Function Code
-
-After either Option A or B, publish function code:
+### 2. Run the setup script
 
 ```powershell
-./scripts/deploy-function-code.ps1 -ResourceGroupName <rg-name> -FunctionAppName <function-app-name>
+az login
+gh auth login
+./scripts/bootstrap.ps1
+git add terraform/backend.tf; git commit -m "Point Terraform at remote state"; git push
 ```
 
-Configure these Function App settings so the agent can dispatch GitHub workflow runs:
+It creates the Terraform state storage, the pipeline's managed identity with OIDC trust, and the GitHub variables. Add `-BillingScope <scope>` to vend new subscriptions. See [docs/setup.md](docs/setup.md).
 
-- `GITHUB_OWNER` (for example: `TheAzureCorner`)
-- `GITHUB_REPO` (for example: `naug-aivending-demo`)
-- `GITHUB_WORKFLOW_FILE` (for example: `deploy-application-landingzone.yml`)
-- `GITHUB_WORKFLOW_REF` (for example: `main`)
-- `GITHUB_TOKEN` (token with permission to trigger workflows)
-
-## Seed Demo Tickets
+### 3. Deploy the approval Function
 
 ```powershell
-./scripts/seed-approval-tickets.ps1 -ResourceGroupName <rg-name> -StorageAccountName <storage-name> -PartitionKey naug-demo
+./scripts/create-poc-cli.ps1
+./scripts/deploy-function-code.ps1 -ResourceGroupName <rg> -FunctionAppName <func>
 ```
 
-This seeds three tickets:
+Then add the GitHub settings to the Function - see [Deploy the decision engine](docs/setup.md#-deploy-the-decision-engine).
 
-- `INC-2026-0001` => Approved
-- `INC-2026-0002` => Denied
-- `INC-2026-0003` => Pending
+---
 
-## Request Deployment
+## 🧭 Walkthrough
+
+The setup script seeds four demo tickets:
+
+| Ticket | Status | Scenario |
+| --- | --- | --- |
+| `INC-2026-0001` | ✅ Approved | `baseline` |
+| `INC-2026-0002` | ❌ Denied | `baseline` |
+| `INC-2026-0003` | ⏳ Pending | `baseline` |
+| `INC-2026-0004` | ✅ Approved | `ai` |
+
+### 1️⃣ Vend a baseline landing zone
 
 ```powershell
-./scripts/request-landingzone.ps1 -FunctionBaseUrl https://<function-app>.azurewebsites.net -TicketId INC-2026-0001 -PartitionKey naug-demo -Scenario baseline -Architecture baseline
-
-# AI architecture request
-./scripts/request-landingzone.ps1 -FunctionBaseUrl https://<function-app>.azurewebsites.net -TicketId INC-2026-0001 -PartitionKey naug-demo -Scenario ai -Architecture ai
-
-# If auth level is function, include function key
-./scripts/request-landingzone.ps1 -FunctionBaseUrl https://<function-app>.azurewebsites.net -TicketId INC-2026-0001 -PartitionKey naug-demo -Scenario baseline -Architecture baseline -FunctionKey <function-key>
-
-# Create a brand new subscription first, then deploy into it
-./scripts/request-landingzone.ps1 -FunctionBaseUrl https://<function-app>.azurewebsites.net -TicketId INC-2026-0001 -PartitionKey naug-demo -Scenario baseline -Architecture baseline -CreateNewSubscription -SubscriptionDisplayName "naug-demo-lz-001" -FunctionKey <function-key>
-
-# Create subscription + force app registration and Key Vault secrets
-./scripts/request-landingzone.ps1 -FunctionBaseUrl https://<function-app>.azurewebsites.net -TicketId INC-2026-0001 -PartitionKey naug-demo -Scenario baseline -Architecture baseline -CreateNewSubscription -SubscriptionDisplayName "naug-demo-lz-001" -CreateAdevIdentity -FunctionKey <function-key>
+$url = 'https://<func>.azurewebsites.net'
+$key = Read-Host 'Function key' -MaskInput
+./scripts/request-landingzone.ps1 -FunctionBaseUrl $url -FunctionKey $key `
+  -TicketId INC-2026-0001 -Scenario baseline -Architecture baseline
 ```
 
-Try all three ticket IDs to demonstrate approve/deny/pending behaviors and conditional workflow dispatch.
-On success, the response includes `workflowDispatch.run.url` when the workflow run is discovered.
+1. The response says the dispatch was **accepted**.
+2. Open **Actions** → **🏗️ Vend Application Landing Zone** and watch the run.
+3. The run summary shows the Terraform plan, then the deployed outputs.
 
-If `-CreateNewSubscription` is used, include `-SubscriptionDisplayName`.
-Billing scope is resolved automatically from repository configuration (`AZURE_BILLING_SCOPE` secret or variable).
-For new subscriptions, app registration creation is automatically enabled and values are written to the vended Key Vault using these secret names:
+### 2️⃣ Watch the approval gate say no
 
-- `adev-sp-client-id`
-- `adev-sp-client-secret`
-- `adev-sp-tenant-id`
-- `adev-sp-subscription-id`
+Try `INC-2026-0002` (denied), `INC-2026-0003` (pending), a ticket that doesn't exist, or `INC-2026-0001` with `-Scenario ai -Architecture ai`. Each is rejected and **no workflow starts**.
 
-## Notes
-
-- This POC intentionally uses a simple table-backed approval model to keep demo setup lightweight.
-- For production, add stronger auth, audit trails, ticket expiry validation, and workflow dispatch controls.
-
-## GitHub Deployment Pipeline
-
-The repository includes [deploy-application-landingzone.yml](.github/workflows/deploy-application-landingzone.yml), which:
-
-- Deploys the selected **application** landing zone architecture (`baseline` or `ai`)
-- Uses Terraform from `infra/terraform`
-- Authenticates to Azure with GitHub OIDC (`azure/login`)
-- Pins the core deployment region to `uksouth`
-
-Required repository secrets:
-
-- `AZURE_CLIENT_ID`
-- `AZURE_TENANT_ID`
-- `AZURE_SUBSCRIPTION_ID`
-- `AZURE_BILLING_SCOPE` (required when vending new subscriptions)
-
-### OIDC Troubleshooting (AADSTS700213)
-
-If the workflow fails at `azure/login@v2` with `AADSTS700213`, the Entra app registration federated identity subject does not match GitHub's presented subject claim.
-
-For this repository and branch, GitHub can present either of these subject formats:
-
-- Legacy: `repo:TheAzureCorner/naug-aivending-demo:ref:refs/heads/main`
-- Entity ID format: `repo:TheAzureCorner@223248162/naug-aivending-demo@1304246128:ref:refs/heads/main`
-
-Create federated credentials for both formats:
+### 3️⃣ Vend an AI landing zone
 
 ```powershell
-./scripts/configure-github-oidc.ps1 `
-  -AppId <AZURE_CLIENT_ID> `
-  -RepoOwner TheAzureCorner `
-  -RepoName naug-aivending-demo `
-  -Branch main `
-  -OwnerId 223248162 `
-  -RepoId 1304246128
+./scripts/request-landingzone.ps1 -FunctionBaseUrl $url -FunctionKey $key `
+  -TicketId INC-2026-0004 -Scenario ai -Architecture ai -Prefix naugai
 ```
 
-Then re-run the failed workflow.
+Use a different `-Prefix` for each landing zone - the prefix names the resources **and** the state file.
 
-Note: the Node 20 deprecation message is informational here. Your failure is caused by OIDC subject mismatch, not the Node runtime warning.
+### 4️⃣ Vend a new subscription
+
+Needs `-BillingScope` at setup and the billing role from [setup](docs/setup.md#-manual-steps).
+
+```powershell
+./scripts/request-landingzone.ps1 -FunctionBaseUrl $url -FunctionKey $key `
+  -TicketId INC-2026-0001 -Scenario baseline -Architecture baseline `
+  -CreateNewSubscription -SubscriptionDisplayName 'demo-app-001' -SubscriptionAliasName 'demo-app-001'
+```
+
+> [!CAUTION]
+> Always give a stable `-SubscriptionAliasName`. Re-running with the same alias reuses the subscription; without one, every retry can create **another** subscription.
+
+### 5️⃣ Break things on purpose
+
+| Try this | What catches it |
+| --- | --- |
+| `-Prefix Demo_1` | **🔎 Check inputs** - lowercase letters and digits only, 4-12 characters |
+| `-Scenario baseline -Architecture ai` | The Function - the ticket's scenario must match the architecture |
+| Overlapping `-WorkloadSubnetCidr` outside the VNet | Azure rejects the subnet during **🚀 Apply** |
+| Run the workflow before committing `backend.tf` | **🔎 Check inputs** - `REPLACE_ME` still in the backend |
+
+### 6️⃣ Clean up
+
+Each landing zone is a resource group plus a state file. The quickest clean-up:
+
+```powershell
+az group delete -n <resource-group-from-run-summary> --yes
+```
+
+Then:
+
+1. Delete the state blob `<subscription-id>/<prefix>.tfstate` from the `tfstate` container.
+2. If you used `-CreateAdevIdentity`, delete the app registration in Microsoft Entra ID (deleting the resource group doesn't).
+3. If you vended a subscription, cancel it: `az account subscription cancel --id <subscription-id>`.
+4. Finished for good? Delete the Function's resource group and run `./scripts/bootstrap.ps1 -Remove`.
+
+> [!NOTE]
+> Key Vaults have **purge protection**, so a deleted vault stays soft-deleted for 7 days. The names are random, so it won't block your next run.
+
+---
+
+## 📁 Repository layout
+
+```text
+.
+├── .github/
+│   ├── workflows/deploy-application-landingzone.yml   the vending pipeline
+│   └── dependabot.yml                                 keeps versions up to date
+├── docs/
+│   ├── setup.md                 setup, the approval Function and state migration
+│   └── pipeline.md              the pipeline, block by block
+├── scripts/
+│   ├── bootstrap.ps1            one-off Azure + GitHub setup
+│   ├── create-poc-cli.ps1       creates the approval Function and ticket table
+│   ├── deploy-function-code.ps1 publishes the Function code
+│   ├── seed-approval-tickets.ps1 (re)seeds the demo tickets
+│   └── request-landingzone.ps1  sends a request to the Function
+├── src/function-app/            approval check + workflow dispatch (Python)
+├── terraform/
+│   ├── terraform.tf             Terraform + provider versions
+│   ├── backend.tf               where state lives
+│   ├── main.tf, locals.tf       resource group, naming and tags
+│   ├── network.tf               VNet, subnets, NSG, route table
+│   ├── storage.tf, keyvault.tf  private storage and Key Vault
+│   ├── ai.tf                    Azure OpenAI (ai profile)
+│   ├── identity.tf              optional ADev identity
+│   ├── variables.tf, outputs.tf
+│   ├── .terraform.lock.hcl      exact provider versions (commit it!)
+│   └── .tflint.hcl              lint rules
+├── tests/                       unit tests for the approval logic
+└── README.md
+```
+
+<details>
+<summary><b>🛡️ Best practices used in this lab</b></summary>
+
+| Practice | Where |
+| --- | --- |
+| OIDC sign-in - no Azure secrets stored in GitHub | [workflow](.github/workflows/deploy-application-landingzone.yml), [bootstrap.ps1](scripts/bootstrap.ps1) |
+| Federated credential trusts `main` only | [bootstrap.ps1](scripts/bootstrap.ps1) |
+| Pipeline can only hand out two roles (ABAC-conditioned RBAC Administrator) | [bootstrap.ps1](scripts/bootstrap.ps1) |
+| Remote state with Entra ID auth, no storage keys, versioning and a delete lock | [backend.tf](terraform/backend.tf), [bootstrap.ps1](scripts/bootstrap.ps1) |
+| One state file per subscription and prefix | [workflow](.github/workflows/deploy-application-landingzone.yml) |
+| Saved plan applied, so what you see is what you get | [workflow](.github/workflows/deploy-application-landingzone.yml) |
+| Inputs passed through `env:`, never `${{ }}` inside scripts | [workflow](.github/workflows/deploy-application-landingzone.yml) |
+| Public access off; Entra ID only on storage, Key Vault and OpenAI | [storage.tf](terraform/storage.tf), [keyvault.tf](terraform/keyvault.tf), [ai.tf](terraform/ai.tf) |
+| Key Vault RBAC, purge protection and expiring secrets | [keyvault.tf](terraform/keyvault.tf), [identity.tf](terraform/identity.tf) |
+| No default outbound access on subnets | [network.tf](terraform/network.tf) |
+| Input validation on prefix, CIDRs and IPs | [variables.tf](terraform/variables.tf) |
+| Pinned versions, lock file and Dependabot | [terraform.tf](terraform/terraform.tf), [dependabot.yml](.github/dependabot.yml) |
+
+Sources: [HashiCorp style guide](https://developer.hashicorp.com/terraform/language/style) · [HashiCorp azurerm backend](https://developer.hashicorp.com/terraform/language/backend/azurerm) · [Microsoft: OIDC for GitHub](https://learn.microsoft.com/azure/developer/github/connect-from-azure-openid-connect) · [Microsoft: subscription vending](https://learn.microsoft.com/azure/architecture/landing-zones/subscription-vending)
+
+</details>
+
+<details>
+<summary><b>🆘 Troubleshooting</b></summary>
+
+| Problem | Fix |
+| --- | --- |
+| `REPLACE_ME` error on **🔎 Check inputs** | Run `./scripts/bootstrap.ps1` and commit `terraform/backend.tf` |
+| `AADSTS700213` sign-in error | Repo name or branch doesn't match the identity - re-run the setup script, and run from `main` |
+| `AuthorizationFailed` | New permissions can take a few minutes - re-run the job |
+| Key Vault secret `403` | The 90-second wait for role propagation wasn't enough - re-run the job |
+| `Error acquiring the state lock` | Another run for the same prefix is busy - wait for it to finish |
+| Subscription alias times out | Check the billing role and scope; the alias may still finish, so re-run with the **same** alias name |
+| Azure OpenAI `InsufficientQuota` / region error | Pick an `-OpenAiLocation` where your subscription has OpenAI access |
+| Function says accepted but no run appears | Check the Function's `GITHUB_*` settings and token permissions |
+| Dependabot pull requests | Nothing runs on pull requests in this lab - review and merge as usual |
+
+More in [setup troubleshooting](docs/setup.md#-troubleshooting).
+
+</details>
+
+---
+
+## 🏆 Next steps
+
+Try the Bronze, Silver and Gold challenges at the end of the [pipeline deep dive](docs/pipeline.md#-challenges).
+
+> [!NOTE]
+> This is a learning lab. For production, look at the [Azure Verified Modules subscription vending module](https://registry.terraform.io/modules/Azure/avm-ptn-alz-sub-vending/azure/latest), a real ITSM approval with a signed hand-off, an environment approval gate in GitHub, hub networking with a real firewall, and Azure Policy guardrails on the vended subscriptions.

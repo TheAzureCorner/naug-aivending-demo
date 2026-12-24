@@ -1,10 +1,7 @@
 import json
 import os
-import time
 from datetime import datetime, timezone
-from datetime import timedelta
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from azure.core.exceptions import ResourceNotFoundError
@@ -20,17 +17,6 @@ def _utc_now_iso() -> str:
 
 def _normalize(value: str | None) -> str:
     return (value or "").strip()
-
-
-def _parse_github_datetime(value: str) -> datetime | None:
-    normalized = _normalize(value)
-    if not normalized:
-        return None
-
-    try:
-        return datetime.fromisoformat(normalized.replace("Z", "+00:00"))
-    except ValueError:
-        return None
 
 
 def _github_api_request(url: str, token: str, method: str = "GET", payload: dict | None = None) -> tuple[int, dict]:
@@ -60,51 +46,6 @@ def _github_api_request(url: str, token: str, method: str = "GET", payload: dict
         raise RuntimeError(f"GitHub API call failed with {error.code}: {body}") from error
     except URLError as error:
         raise RuntimeError(f"GitHub API call failed: {error.reason}") from error
-
-
-def _find_dispatched_run(
-    owner: str,
-    repo: str,
-    workflow_file: str,
-    workflow_ref: str,
-    token: str,
-    dispatched_at: datetime,
-) -> dict | None:
-    timeout_seconds = int(_normalize(os.getenv("GITHUB_RUN_DISCOVERY_SECONDS")) or "20")
-    poll_interval_seconds = int(_normalize(os.getenv("GITHUB_RUN_DISCOVERY_INTERVAL_SECONDS")) or "2")
-    poll_interval_seconds = max(1, poll_interval_seconds)
-
-    deadline = datetime.now(timezone.utc) + timedelta(seconds=max(1, timeout_seconds))
-
-    query = urlencode(
-        {
-            "event": "workflow_dispatch",
-            "branch": workflow_ref,
-            "per_page": 10,
-        }
-    )
-
-    runs_url = (
-        f"https://api.github.com/repos/{owner}/{repo}/actions/workflows/{workflow_file}/runs"
-        f"?{query}"
-    )
-
-    while datetime.now(timezone.utc) < deadline:
-        _, runs_body = _github_api_request(url=runs_url, token=token)
-        for run in runs_body.get("workflow_runs", []):
-            created_at = _parse_github_datetime(run.get("created_at", ""))
-            if created_at and created_at >= (dispatched_at - timedelta(seconds=5)):
-                return {
-                    "id": run.get("id"),
-                    "url": run.get("html_url"),
-                    "status": run.get("status"),
-                    "conclusion": run.get("conclusion"),
-                    "createdAtUtc": run.get("created_at"),
-                }
-
-        time.sleep(poll_interval_seconds)
-
-    return None
 
 
 def _to_architecture(architecture: str, scenario: str) -> tuple[str, list[dict]]:
@@ -170,19 +111,9 @@ def _dispatch_workflow(workflow_inputs: dict) -> dict:
         "inputs": workflow_inputs,
     }
 
-    dispatched_at = datetime.now(timezone.utc)
     status_code, _ = _github_api_request(url=api_url, token=token, method="POST", payload=payload)
     if status_code != 204:
         raise RuntimeError(f"Unexpected GitHub dispatch status code: {status_code}")
-
-    run = _find_dispatched_run(
-        owner=owner,
-        repo=repo,
-        workflow_file=workflow_file,
-        workflow_ref=workflow_ref,
-        token=token,
-        dispatched_at=dispatched_at,
-    )
 
     return {
         "accepted": True,
@@ -190,7 +121,7 @@ def _dispatch_workflow(workflow_inputs: dict) -> dict:
         "workflow": workflow_file,
         "ref": workflow_ref,
         "dispatchedAtUtc": _utc_now_iso(),
-        "run": run,
+        "run": None,
     }
 
 
@@ -291,7 +222,7 @@ async def dispatch_landing_zone(
     policy_checks.append(
         {
             "check": "scenario_matches",
-            "passed": not ticket_scenario or ticket_scenario == resolved_architecture,
+            "passed": ticket_scenario == resolved_architecture,
             "detail": f"Requested architecture '{resolved_architecture}' must match ticket scenario '{ticket_scenario or 'n/a'}'.",
         }
     )

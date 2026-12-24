@@ -1,454 +1,494 @@
-name: Deploy Application Landing Zone
+# =============================================================================
+# 🏗️ Vend an application landing zone
+#
+#   Started by the approval Function (or by hand) once a ticket is approved:
+#   🧾 optionally create a subscription, 🏗️ plan and apply Terraform,
+#   🏷️ tag the subscription and 💷 add a budget alert.
+#
+# GitHub signs in to Azure with OpenID Connect, so no Azure passwords are
+# stored anywhere. Walkthrough of every block: docs/pipeline.md
+# =============================================================================
+name: 🏗️ Vend Application Landing Zone
 
 on:
-    workflow_dispatch:
-        inputs:
-            prefix:
-                description: Name prefix (4-12 lowercase alphanumeric)
-                required: true
-                type: string
-            architecture:
-                description: Architecture profile
-                required: true
-                default: baseline
-                type: choice
-                options:
-                    - baseline
-                    - ai
-            openai_location:
-                description: Azure OpenAI location (required for ai)
-                required: true
-                default: swedencentral
-                type: string
-            vnet_cidr:
-                description: VNet CIDR
-                required: true
-                default: 10.20.0.0/16
-                type: string
-            workload_subnet_cidr:
-                description: Workload subnet CIDR
-                required: true
-                default: 10.20.1.0/24
-                type: string
-            private_endpoint_subnet_cidr:
-                description: Private endpoint subnet CIDR
-                required: true
-                default: 10.20.2.0/24
-                type: string
-            firewall_private_ip:
-                description: Firewall private IP
-                required: false
-                default: 10.10.0.4
-                type: string
-            deployment_name:
-                description: Optional deployment name override
-                required: false
-                default: ""
-                type: string
-            create_adev_identity:
-                description: Create Azure Dev identity and app registration resources
-                required: false
-                default: false
-                type: boolean
-            ticket_id:
-                description: Ticket identifier used for governance tags
-                required: false
-                default: ""
-                type: string
-            ticket_status:
-                description: Ticket approval status used for governance tags
-                required: false
-                default: ""
-                type: string
-            ticket_partition_key:
-                description: Ticket partition key used for governance tags
-                required: false
-                default: ""
-                type: string
-            ticket_scenario:
-                description: Ticket scenario used for governance tags
-                required: false
-                default: ""
-                type: string
-            approved_by:
-                description: Approval actor email used for governance tags
-                required: false
-                default: ""
-                type: string
-            approved_at_utc:
-                description: Approval timestamp (UTC) used for governance tags
-                required: false
-                default: ""
-                type: string
-            budget_amount:
-                description: Monthly budget amount in GBP (for tags and subscription budget)
-                required: false
-                default: ""
-                type: string
-            create_new_subscription:
-                description: Create a new subscription via subscription alias before deployment
-                required: false
-                default: false
-                type: boolean
-            subscription_display_name:
-                description: Display name for the new subscription (required when create_new_subscription is true)
-                required: false
-                default: ""
-                type: string
-            subscription_alias_name:
-                description: Optional alias name override for new subscription vending
-                required: false
-                default: ""
-                type: string
+  workflow_dispatch:
+    inputs:
+      prefix:
+        description: Name prefix (4-12 lowercase alphanumeric)
+        required: true
+        type: string
+      architecture:
+        description: Architecture profile
+        required: true
+        default: baseline
+        type: choice
+        options:
+          - baseline
+          - ai
+      openai_location:
+        description: Azure OpenAI location (required for ai)
+        required: true
+        default: swedencentral
+        type: string
+      vnet_cidr:
+        description: VNet CIDR
+        required: true
+        default: 10.20.0.0/16
+        type: string
+      workload_subnet_cidr:
+        description: Workload subnet CIDR
+        required: true
+        default: 10.20.1.0/24
+        type: string
+      private_endpoint_subnet_cidr:
+        description: Private endpoint subnet CIDR
+        required: true
+        default: 10.20.2.0/24
+        type: string
+      firewall_private_ip:
+        description: Firewall private IP
+        required: false
+        default: 10.10.0.4
+        type: string
+      create_adev_identity:
+        description: Create Azure Dev identity and app registration resources
+        required: false
+        default: false
+        type: boolean
+      ticket_id:
+        description: Ticket identifier used for governance tags
+        required: false
+        default: ""
+        type: string
+      ticket_status:
+        description: Ticket approval status used for governance tags
+        required: false
+        default: ""
+        type: string
+      ticket_partition_key:
+        description: Ticket partition key used for governance tags
+        required: false
+        default: ""
+        type: string
+      ticket_scenario:
+        description: Ticket scenario used for governance tags
+        required: false
+        default: ""
+        type: string
+      approved_by:
+        description: Approval actor email used for governance tags
+        required: false
+        default: ""
+        type: string
+      approved_at_utc:
+        description: Approval timestamp (UTC) used for governance tags
+        required: false
+        default: ""
+        type: string
+      budget_amount:
+        description: Monthly budget amount in GBP (for tags and subscription budget)
+        required: false
+        default: ""
+        type: string
+      create_new_subscription:
+        description: Create a new subscription via subscription alias before deployment
+        required: false
+        default: false
+        type: boolean
+      subscription_display_name:
+        description: Display name for the new subscription (required when create_new_subscription is true)
+        required: false
+        default: ""
+        type: string
+      subscription_alias_name:
+        description: Optional alias name override for new subscription vending
+        required: false
+        default: ""
+        type: string
 
 permissions:
-    id-token: write
-    contents: read
+  contents: read # read the code
+  id-token: write # sign in to Azure with OIDC
+
+env:
+  TF_VERSION: "1.17.3"
+  TF_INPUT: false
 
 jobs:
-    deploy:
-        runs-on: ubuntu-latest
-        env:
-            AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-            AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-            AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-            ARM_USE_OIDC: true
-            ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-            ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-            ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-        defaults:
-            run:
-                shell: bash
+  # ---------------------------------------------------------------------------
+  # 🏗️ Vend - one landing zone per run
+  # ---------------------------------------------------------------------------
+  deploy:
+    name: 🏗️ Vend landing zone
+    runs-on: ubuntu-latest
+    concurrency: vend-${{ inputs.prefix }} # one run per landing zone at a time
+    env:
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_USE_OIDC: true
+      ARM_USE_AZUREAD: true
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      INPUT_PREFIX: ${{ inputs.prefix }}
+      INPUT_ARCHITECTURE: ${{ inputs.architecture }}
+      INPUT_OPENAI_LOCATION: ${{ inputs.openai_location }}
+      INPUT_VNET_CIDR: ${{ inputs.vnet_cidr }}
+      INPUT_WORKLOAD_SUBNET_CIDR: ${{ inputs.workload_subnet_cidr }}
+      INPUT_PRIVATE_ENDPOINT_SUBNET_CIDR: ${{ inputs.private_endpoint_subnet_cidr }}
+      INPUT_FIREWALL_PRIVATE_IP: ${{ inputs.firewall_private_ip }}
+      INPUT_CREATE_ADEV_IDENTITY: ${{ inputs.create_adev_identity }}
+      INPUT_TICKET_ID: ${{ inputs.ticket_id }}
+      INPUT_TICKET_STATUS: ${{ inputs.ticket_status }}
+      INPUT_TICKET_PARTITION_KEY: ${{ inputs.ticket_partition_key }}
+      INPUT_TICKET_SCENARIO: ${{ inputs.ticket_scenario }}
+      INPUT_APPROVED_BY: ${{ inputs.approved_by }}
+      INPUT_APPROVED_AT_UTC: ${{ inputs.approved_at_utc }}
+      INPUT_BUDGET_AMOUNT: ${{ inputs.budget_amount }}
+      INPUT_CREATE_NEW_SUBSCRIPTION: ${{ inputs.create_new_subscription }}
+      INPUT_SUBSCRIPTION_DISPLAY_NAME: ${{ inputs.subscription_display_name }}
+      INPUT_SUBSCRIPTION_ALIAS_NAME: ${{ inputs.subscription_alias_name }}
+      BILLING_SCOPE_SECRET: ${{ secrets.AZURE_BILLING_SCOPE }}
+      BILLING_SCOPE_VAR: ${{ vars.AZURE_BILLING_SCOPE }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: terraform
 
-        steps:
-            - name: Checkout
-              uses: actions/checkout@v4
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v7
 
-            - name: Setup Terraform
-              uses: hashicorp/setup-terraform@v3
+      - name: 🔧 Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
 
-            - name: Azure Login (OIDC)
-              uses: azure/login@v2
-              with:
-                  client-id: ${{ env.AZURE_CLIENT_ID }}
-                  tenant-id: ${{ env.AZURE_TENANT_ID }}
-                  subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+      - name: 🔎 Check inputs and backend
+        run: |
+          if [[ ! "$INPUT_PREFIX" =~ ^[a-z0-9]{4,12}$ ]]; then
+            echo "prefix must contain 4-12 lowercase letters or digits."
+            exit 1
+          fi
+          if grep -q 'REPLACE_ME' backend.tf; then
+            echo "Run scripts/bootstrap.ps1 and commit terraform/backend.tf before vending."
+            exit 1
+          fi
 
-            - name: Resolve Target Subscription
-              run: |
-                  echo "AZURE_SUBSCRIPTION_ID=${AZURE_SUBSCRIPTION_ID}" >> "$GITHUB_ENV"
-                  echo "ARM_SUBSCRIPTION_ID=${AZURE_SUBSCRIPTION_ID}" >> "$GITHUB_ENV"
+      - name: 🔐 Sign in to Azure (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
 
-                  create_new_subscription="${{ github.event.inputs.create_new_subscription }}"
-                  if [[ "$create_new_subscription" != "true" ]]; then
-                    echo "Using existing deployment subscription ${AZURE_SUBSCRIPTION_ID}."
-                    exit 0
-                  fi
+      - name: 🧾 Resolve target subscription
+        run: |
+          echo "AZURE_SUBSCRIPTION_ID=${AZURE_SUBSCRIPTION_ID}" >> "$GITHUB_ENV"
+          echo "ARM_SUBSCRIPTION_ID=${AZURE_SUBSCRIPTION_ID}" >> "$GITHUB_ENV"
 
-                  billing_scope="${{ secrets['AZURE_BILLING_SCOPE'] }}"
-                  if [[ -z "$billing_scope" ]]; then
-                    billing_scope="${{ vars['AZURE_BILLING_SCOPE'] }}"
-                  fi
+          create_new_subscription="$INPUT_CREATE_NEW_SUBSCRIPTION"
+          if [[ "$create_new_subscription" != "true" ]]; then
+            echo "Using existing deployment subscription ${AZURE_SUBSCRIPTION_ID}."
+            exit 0
+          fi
 
-                  subscription_display_name="${{ github.event.inputs.subscription_display_name }}"
-                  subscription_alias_name="${{ github.event.inputs.subscription_alias_name }}"
+          billing_scope="$BILLING_SCOPE_SECRET"
+          if [[ -z "$billing_scope" ]]; then
+            billing_scope="$BILLING_SCOPE_VAR"
+          fi
 
-                  if [[ -z "$billing_scope" ]]; then
-                    echo "AZURE_BILLING_SCOPE must be configured as a repository secret or variable when create_new_subscription is true."
-                    exit 1
-                  fi
+          subscription_display_name="$INPUT_SUBSCRIPTION_DISPLAY_NAME"
+          subscription_alias_name="$INPUT_SUBSCRIPTION_ALIAS_NAME"
 
-                  # Prevent common placeholder values and enforce known scope shapes.
-                  if [[ "$billing_scope" == *"<"* || "$billing_scope" == *">"* ]]; then
-                    echo "billing_scope appears to contain placeholders. Provide a real scope value."
-                    echo "Valid examples:"
-                    echo "  /providers/Microsoft.Billing/billingAccounts/<id>/billingProfiles/<id>"
-                    echo "  /providers/Microsoft.Billing/billingAccounts/<id>/billingProfiles/<id>/invoiceSections/<id>"
-                    echo "  /providers/Microsoft.Billing/billingAccounts/<id>/enrollmentAccounts/<id>"
-                    exit 1
-                  fi
+          if [[ -z "$billing_scope" ]]; then
+            echo "AZURE_BILLING_SCOPE must be configured as a repository secret or variable when create_new_subscription is true."
+            exit 1
+          fi
 
-                  if [[ ! "$billing_scope" =~ ^/providers/Microsoft\.Billing/billingAccounts/[^/]+/(billingProfiles/[^/]+(/invoiceSections/[^/]+)?|enrollmentAccounts/[^/]+)$ ]]; then
-                    echo "billing_scope format is invalid: $billing_scope"
-                    echo "Expected one of:"
-                    echo "  /providers/Microsoft.Billing/billingAccounts/<id>/billingProfiles/<id>"
-                    echo "  /providers/Microsoft.Billing/billingAccounts/<id>/billingProfiles/<id>/invoiceSections/<id>"
-                    echo "  /providers/Microsoft.Billing/billingAccounts/<id>/enrollmentAccounts/<id>"
-                    exit 1
-                  fi
+          # Prevent common placeholder values and enforce known scope shapes.
+          if [[ "$billing_scope" == *"<"* || "$billing_scope" == *">"* ]]; then
+            echo "billing_scope appears to contain placeholders. Provide a real scope value."
+            echo "Valid examples:"
+            echo "  /providers/Microsoft.Billing/billingAccounts/<id>/billingProfiles/<id>"
+            echo "  /providers/Microsoft.Billing/billingAccounts/<id>/billingProfiles/<id>/invoiceSections/<id>"
+            echo "  /providers/Microsoft.Billing/billingAccounts/<id>/enrollmentAccounts/<id>"
+            exit 1
+          fi
 
-                  if [[ -z "$subscription_display_name" ]]; then
-                    echo "subscription_display_name is required when create_new_subscription is true."
-                    exit 1
-                  fi
+          if [[ ! "$billing_scope" =~ ^/providers/Microsoft\.Billing/billingAccounts/[^/]+/(billingProfiles/[^/]+(/invoiceSections/[^/]+)?|enrollmentAccounts/[^/]+)$ ]]; then
+            echo "billing_scope format is invalid: $billing_scope"
+            echo "Expected one of:"
+            echo "  /providers/Microsoft.Billing/billingAccounts/<id>/billingProfiles/<id>"
+            echo "  /providers/Microsoft.Billing/billingAccounts/<id>/billingProfiles/<id>/invoiceSections/<id>"
+            echo "  /providers/Microsoft.Billing/billingAccounts/<id>/enrollmentAccounts/<id>"
+            exit 1
+          fi
 
-                  alias_suffix="$(echo "${{ github.event.inputs.prefix }}-${GITHUB_RUN_ID}" | tr -cd '[:alnum:]-' | tr '[:upper:]' '[:lower:]')"
-                  alias_suffix="${alias_suffix:0:80}"
+          if [[ -z "$subscription_display_name" ]]; then
+            echo "subscription_display_name is required when create_new_subscription is true."
+            exit 1
+          fi
 
-                  if [[ -n "$subscription_alias_name" ]]; then
-                    alias_name="$subscription_alias_name"
-                  else
-                    alias_name="lz-${alias_suffix}"
-                  fi
+          alias_suffix="$(echo "${INPUT_PREFIX}-${GITHUB_RUN_ID}" | tr -cd '[:alnum:]-' | tr '[:upper:]' '[:lower:]')"
+          alias_suffix="${alias_suffix:0:80}"
 
-                  existing_subscription_id="$(az account alias show --name "$alias_name" --query "properties.subscriptionId" -o tsv 2>/dev/null || true)"
+          if [[ -n "$subscription_alias_name" ]]; then
+            alias_name="$subscription_alias_name"
+          else
+            alias_name="lz-${alias_suffix}"
+          fi
 
-                  if [[ -n "$existing_subscription_id" && "$existing_subscription_id" != "null" ]]; then
-                    echo "Reusing existing subscription alias ${alias_name} with subscription ${existing_subscription_id}."
-                    target_subscription_id="$existing_subscription_id"
-                  else
-                    echo "Creating subscription alias ${alias_name}."
-                    az account alias create \
-                      --name "$alias_name" \
-                      --billing-scope "$billing_scope" \
-                      --display-name "$subscription_display_name" \
-                      --workload Production
+          existing_subscription_id="$(az account alias show --name "$alias_name" --query "properties.subscriptionId" -o tsv 2>/dev/null || true)"
 
-                    target_subscription_id=""
-                    for _ in {1..30}; do
-                      target_subscription_id="$(az account alias show --name "$alias_name" --query "properties.subscriptionId" -o tsv 2>/dev/null || true)"
-                      if [[ -n "$target_subscription_id" && "$target_subscription_id" != "null" ]]; then
-                        break
-                      fi
-                      sleep 20
-                    done
+          if [[ -n "$existing_subscription_id" && "$existing_subscription_id" != "null" ]]; then
+            echo "Reusing existing subscription alias ${alias_name} with subscription ${existing_subscription_id}."
+            target_subscription_id="$existing_subscription_id"
+          else
+            echo "Creating subscription alias ${alias_name}."
+            az account alias create \
+              --name "$alias_name" \
+              --billing-scope "$billing_scope" \
+              --display-name "$subscription_display_name" \
+              --workload Production
 
-                    if [[ -z "$target_subscription_id" || "$target_subscription_id" == "null" ]]; then
-                      echo "Subscription alias ${alias_name} did not return a subscriptionId in time."
-                      exit 1
-                    fi
-                  fi
+            target_subscription_id=""
+            for _ in {1..30}; do
+              target_subscription_id="$(az account alias show --name "$alias_name" --query "properties.subscriptionId" -o tsv 2>/dev/null || true)"
+              if [[ -n "$target_subscription_id" && "$target_subscription_id" != "null" ]]; then
+                break
+              fi
+              sleep 20
+            done
 
-                  echo "AZURE_SUBSCRIPTION_ID=${target_subscription_id}" >> "$GITHUB_ENV"
-                  echo "ARM_SUBSCRIPTION_ID=${target_subscription_id}" >> "$GITHUB_ENV"
-                  echo "Using target deployment subscription ${target_subscription_id}."
+            if [[ -z "$target_subscription_id" || "$target_subscription_id" == "null" ]]; then
+              echo "Subscription alias ${alias_name} did not return a subscriptionId in time."
+              exit 1
+            fi
+          fi
 
-            - name: Resolve GitHub Actions Egress IP Ranges for Key Vault
-              run: |
-                  github_meta_json="$(curl -fsSL https://api.github.com/meta || true)"
-                  if [[ -z "$github_meta_json" ]]; then
-                    echo "Could not retrieve GitHub meta endpoint. Failing to avoid creating Key Vault without runner allow-list."
-                    exit 1
-                  fi
+          echo "AZURE_SUBSCRIPTION_ID=${target_subscription_id}" >> "$GITHUB_ENV"
+          echo "ARM_SUBSCRIPTION_ID=${target_subscription_id}" >> "$GITHUB_ENV"
+          echo "Using target deployment subscription ${target_subscription_id}."
 
-                  github_actions_ip_ranges_json="$(echo "$github_meta_json" | jq -c '[.actions[]? | select(type == "string") | select(test("^[0-9]{1,3}(\\.[0-9]{1,3}){3}/[0-9]{1,2}$"))]')"
+      - name: 🌐 Allow this runner through the Key Vault firewall
+        run: |
+          runner_ip="$(curl -4fsSL --max-time 10 https://api.ipify.org)"
+          if ! node -e 'process.exit(require("net").isIPv4(process.argv[1]) ? 0 : 1)' "$runner_ip"; then
+            echo "Could not determine the runner's public IPv4 address."
+            exit 1
+          fi
+          echo "TF_VAR_key_vault_allowed_ip_ranges=$(jq -cn --arg ip "$runner_ip/32" '[$ip]')" >> "$GITHUB_ENV"
 
-                  if [[ -z "$github_actions_ip_ranges_json" || "$github_actions_ip_ranges_json" == "null" ]]; then
-                    github_actions_ip_ranges_json="[]"
-                  fi
+      - name: 🏗️ Init
+        # One state file per subscription and landing zone prefix.
+        run: terraform init -backend-config="key=${AZURE_SUBSCRIPTION_ID}/${INPUT_PREFIX}.tfstate"
 
-                  github_actions_ip_range_count="$(echo "$github_actions_ip_ranges_json" | jq 'length')"
-                  if [[ "$github_actions_ip_range_count" -eq 0 ]]; then
-                    echo "Resolved 0 GitHub Actions IPv4 ranges. Failing to avoid creating Key Vault without runner allow-list."
-                    exit 1
-                  fi
+      - name: 📋 Plan
+        run: |
+          terraform plan \
+            -var="prefix=${INPUT_PREFIX}" \
+            -var="architecture_type=${INPUT_ARCHITECTURE}" \
+            -var="location=westeurope" \
+            -var="openai_location=${INPUT_OPENAI_LOCATION}" \
+            -var="vnet_cidr=${INPUT_VNET_CIDR}" \
+            -var="workload_subnet_cidr=${INPUT_WORKLOAD_SUBNET_CIDR}" \
+            -var="private_endpoint_subnet_cidr=${INPUT_PRIVATE_ENDPOINT_SUBNET_CIDR}" \
+            -var="firewall_private_ip=${INPUT_FIREWALL_PRIVATE_IP}" \
+            -var="create_adev_identity=${INPUT_CREATE_ADEV_IDENTITY}" \
+            -var="ticket_id=${INPUT_TICKET_ID}" \
+            -var="ticket_status=${INPUT_TICKET_STATUS}" \
+            -var="partition_key=${INPUT_TICKET_PARTITION_KEY}" \
+            -var="ticket_scenario=${INPUT_TICKET_SCENARIO}" \
+            -var="approved_by=${INPUT_APPROVED_BY}" \
+            -var="approved_at_utc=${INPUT_APPROVED_AT_UTC}" \
+            -var="budget_amount=${INPUT_BUDGET_AMOUNT}" \
+            -out=tfplan
 
-                  echo "Resolved ${github_actions_ip_range_count} GitHub Actions IPv4 ranges for Key Vault firewall rules."
-                  echo "TF_VAR_key_vault_allowed_ip_ranges=${github_actions_ip_ranges_json}" >> "$GITHUB_ENV"
+      - name: 📝 Show plan in summary
+        run: |
+          echo '## 📋 Terraform plan' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          terraform show -no-color tfplan >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
 
-            - name: Terraform Init
-              working-directory: infra/terraform
-              run: terraform init -input=false
+      # This run was already approved through the ticket, so the saved plan is applied straight away.
+      - name: 🚀 Apply
+        run: terraform apply tfplan
 
-            - name: Terraform Plan
-              working-directory: infra/terraform
-              run: |
-                  effective_create_adev_identity="${{ github.event.inputs.create_adev_identity }}"
-                  if [[ "$effective_create_adev_identity" != "true" ]]; then
-                    echo "ADev identity creation is disabled for this run."
-                  fi
+      - name: 🏷️ Tag the subscription
+        run: |
+          az account set --subscription "$AZURE_SUBSCRIPTION_ID"
 
-                  terraform plan -input=false \
-                    -var="prefix=${{ github.event.inputs.prefix }}" \
-                    -var="architecture_type=${{ github.event.inputs.architecture }}" \
-                    -var="location=westeurope" \
-                    -var="openai_location=${{ github.event.inputs.openai_location }}" \
-                    -var="vnet_cidr=${{ github.event.inputs.vnet_cidr }}" \
-                    -var="workload_subnet_cidr=${{ github.event.inputs.workload_subnet_cidr }}" \
-                    -var="private_endpoint_subnet_cidr=${{ github.event.inputs.private_endpoint_subnet_cidr }}" \
-                    -var="firewall_private_ip=${{ github.event.inputs.firewall_private_ip }}" \
-                    -var="create_adev_identity=${effective_create_adev_identity}" \
-                    -var="ticket_id=${{ github.event.inputs.ticket_id }}" \
-                    -var="ticket_status=${{ github.event.inputs.ticket_status }}" \
-                    -var="partition_key=${{ github.event.inputs.ticket_partition_key }}" \
-                    -var="ticket_scenario=${{ github.event.inputs.ticket_scenario }}" \
-                    -var="approved_by=${{ github.event.inputs.approved_by }}" \
-                    -var="approved_at_utc=${{ github.event.inputs.approved_at_utc }}" \
-                    -var="budget_amount=${{ github.event.inputs.budget_amount }}" \
-                    -out=tfplan
+          budget_value="$INPUT_BUDGET_AMOUNT"
+          budget_value="${budget_value//,/}"
+          budget_value="${budget_value//£/}"
+          budget_value="${budget_value// /}"
 
-            - name: Terraform Apply
-              working-directory: infra/terraform
-              run: terraform apply -input=false -auto-approve tfplan
+          if [[ -n "$budget_value" ]]; then
+            budget_tag="£${budget_value}"
+          else
+            budget_tag=""
+          fi
 
-            - name: Tag Subscription
-              run: |
-                  az account set --subscription "$AZURE_SUBSCRIPTION_ID"
+          az tag update --resource-id "/subscriptions/${AZURE_SUBSCRIPTION_ID}" \
+            --operation merge \
+            --tags \
+              ticketId="$INPUT_TICKET_ID" \
+              status="$INPUT_TICKET_STATUS" \
+              ticketPartitionKey="$INPUT_TICKET_PARTITION_KEY" \
+              scenario="$INPUT_TICKET_SCENARIO" \
+              approvedBy="$INPUT_APPROVED_BY" \
+              approvedAtUtc="$INPUT_APPROVED_AT_UTC" \
+              budget="${budget_tag}"
 
-                  budget_value="${{ github.event.inputs.budget_amount }}"
-                  budget_value="${budget_value//,/}"
-                  budget_value="${budget_value//£/}"
-                  budget_value="${budget_value// /}"
+      - name: 💷 Add a budget alert
+        run: |
+          az account set --subscription "$AZURE_SUBSCRIPTION_ID"
 
-                  if [[ -n "$budget_value" ]]; then
-                    budget_tag="£${budget_value}"
-                  else
-                    budget_tag=""
-                  fi
+          approved_by="$INPUT_APPROVED_BY"
+          budget_value="$INPUT_BUDGET_AMOUNT"
 
-                  az tag update --resource-id "/subscriptions/${AZURE_SUBSCRIPTION_ID}" \
-                    --operation merge \
-                    --tags \
-                      ticketId="${{ github.event.inputs.ticket_id }}" \
-                      status="${{ github.event.inputs.ticket_status }}" \
-                      ticketPartitionKey="${{ github.event.inputs.ticket_partition_key }}" \
-                      scenario="${{ github.event.inputs.ticket_scenario }}" \
-                      approvedBy="${{ github.event.inputs.approved_by }}" \
-                      approvedAtUtc="${{ github.event.inputs.approved_at_utc }}" \
-                      budget="${budget_tag}"
+          budget_value="${budget_value//,/}"
+          budget_value="${budget_value//£/}"
+          budget_value="${budget_value// /}"
 
-            - name: Configure Subscription Budget Alert
-              run: |
-                  az account set --subscription "$AZURE_SUBSCRIPTION_ID"
+          if [[ -z "$approved_by" ]]; then
+            echo "Skipping budget alert setup because approved_by is empty."
+            exit 0
+          fi
 
-                  approved_by="${{ github.event.inputs.approved_by }}"
-                  budget_value="${{ github.event.inputs.budget_amount }}"
+          if [[ ! "$approved_by" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
+            echo "Skipping budget alert setup because approved_by is not a valid email: $approved_by"
+            exit 0
+          fi
 
-                  budget_value="${budget_value//,/}"
-                  budget_value="${budget_value//£/}"
-                  budget_value="${budget_value// /}"
+          if [[ -z "$budget_value" ]]; then
+            echo "Skipping budget alert setup because budget_amount is empty."
+            exit 0
+          fi
 
-                  if [[ -z "$approved_by" ]]; then
-                    echo "Skipping budget alert setup because approved_by is empty."
-                    exit 0
-                  fi
+          if ! [[ "$budget_value" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "Skipping budget alert setup because budget_amount is not numeric after normalization: $budget_value"
+            exit 0
+          fi
 
-                  if [[ ! "$approved_by" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
-                    echo "Skipping budget alert setup because approved_by is not a valid email: $approved_by"
-                    exit 0
-                  fi
+          suffix="$(echo "$INPUT_PREFIX" | tr -cd '[:alnum:]' | tr '[:upper:]' '[:lower:]')"
+          if [[ -z "$suffix" ]]; then
+            suffix="landingzone"
+          fi
 
-                  if [[ -z "$budget_value" ]]; then
-                    echo "Skipping budget alert setup because budget_amount is empty."
-                    exit 0
-                  fi
+          action_group_name="ag-budget-${suffix}"
+          action_group_short="ag${suffix:0:10}"
+          budget_name="budget-${suffix}"
 
-                  if ! [[ "$budget_value" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
-                    echo "Skipping budget alert setup because budget_amount is not numeric after normalization: $budget_value"
-                    exit 0
-                  fi
+          resource_group_name="$(terraform output -raw resource_group_name)"
 
-                  suffix="$(echo "${{ github.event.inputs.prefix }}" | tr -cd '[:alnum:]' | tr '[:upper:]' '[:lower:]')"
-                  if [[ -z "$suffix" ]]; then
-                    suffix="landingzone"
-                  fi
+          if az monitor action-group show --name "$action_group_name" --resource-group "$resource_group_name" >/dev/null 2>&1; then
+            echo "Updating action group ${action_group_name} in resource group ${resource_group_name}"
 
-                  action_group_name="ag-budget-${suffix}"
-                  action_group_short="ag${suffix:0:10}"
-                  budget_name="budget-${suffix}"
+            existing_budget_receiver_email="$(az monitor action-group show \
+              --name "$action_group_name" \
+              --resource-group "$resource_group_name" \
+              --query "emailReceivers[?name=='budgetApproval'].emailAddress | [0]" \
+              -o tsv)"
 
-                  resource_group_name="$(terraform -chdir=infra/terraform output -raw resource_group_name)"
+            az monitor action-group update \
+              --name "$action_group_name" \
+              --resource-group "$resource_group_name" \
+              --short-name "$action_group_short"
 
-                  if az monitor action-group show --name "$action_group_name" --resource-group "$resource_group_name" >/dev/null 2>&1; then
-                    echo "Updating action group ${action_group_name} in resource group ${resource_group_name}"
+            if [[ "$existing_budget_receiver_email" != "$approved_by" ]]; then
+              if [[ -n "$existing_budget_receiver_email" ]]; then
+                az monitor action-group update \
+                  --name "$action_group_name" \
+                  --resource-group "$resource_group_name" \
+                  --remove-action budgetApproval
+              fi
 
-                    existing_budget_receiver_email="$(az monitor action-group show \
-                      --name "$action_group_name" \
-                      --resource-group "$resource_group_name" \
-                      --query "emailReceivers[?name=='budgetApproval'].emailAddress | [0]" \
-                      -o tsv)"
+              az monitor action-group update \
+                --name "$action_group_name" \
+                --resource-group "$resource_group_name" \
+                --add-action email budgetApproval "$approved_by"
+            fi
+          else
+            echo "Creating action group ${action_group_name} in resource group ${resource_group_name}"
+            az monitor action-group create \
+              --name "$action_group_name" \
+              --resource-group "$resource_group_name" \
+              --short-name "$action_group_short" \
+              --action email budgetApproval "$approved_by"
+          fi
 
-                    az monitor action-group update \
-                      --name "$action_group_name" \
-                      --resource-group "$resource_group_name" \
-                      --short-name "$action_group_short"
+          action_group_id="$(az monitor action-group show --name "$action_group_name" --resource-group "$resource_group_name" --query id -o tsv)"
 
-                    if [[ "$existing_budget_receiver_email" != "$approved_by" ]]; then
-                      if [[ -n "$existing_budget_receiver_email" ]]; then
-                        az monitor action-group update \
-                          --name "$action_group_name" \
-                          --resource-group "$resource_group_name" \
-                          --remove-action budgetApproval
-                      fi
+          start_date="$(date -u +%Y-%m-01)"
+          end_date="$(date -u -d "${start_date} +1 year" +%Y-%m-%d)"
 
-                      az monitor action-group update \
-                        --name "$action_group_name" \
-                        --resource-group "$resource_group_name" \
-                        --add-action email budgetApproval "$approved_by"
-                    fi
-                  else
-                    echo "Creating action group ${action_group_name} in resource group ${resource_group_name}"
-                    az monitor action-group create \
-                      --name "$action_group_name" \
-                      --resource-group "$resource_group_name" \
-                      --short-name "$action_group_short" \
-                      --action email budgetApproval "$approved_by"
-                  fi
+          notifications_json=$(jq -n \
+            --arg actionGroupId "$action_group_id" \
+            --arg email "$approved_by" \
+            '{
+              Actual_GreaterThan_90_Percent: {
+                enabled: true,
+                operator: "GreaterThan",
+                threshold: 90,
+                contactEmails: [$email],
+                contactGroups: [$actionGroupId],
+                thresholdType: "Actual"
+              },
+              Forecasted_GreaterThan_100_Percent: {
+                enabled: true,
+                operator: "GreaterThan",
+                threshold: 100,
+                contactEmails: [$email],
+                contactGroups: [$actionGroupId],
+                thresholdType: "Forecasted"
+              }
+            }')
 
-                  action_group_id="$(az monitor action-group show --name "$action_group_name" --resource-group "$resource_group_name" --query id -o tsv)"
+          time_period_json=$(jq -n \
+            --arg startDate "$start_date" \
+            --arg endDate "$end_date" \
+            '{
+              startDate: $startDate,
+              endDate: $endDate
+            }')
 
-                  start_date="$(date -u +%Y-%m-01)"
-                  end_date="$(date -u -d "${start_date} +1 year" +%Y-%m-%d)"
+          if az consumption budget show --budget-name "$budget_name" --subscription "$AZURE_SUBSCRIPTION_ID" >/dev/null 2>&1; then
+            budget_etag="$(az consumption budget show \
+              --budget-name "$budget_name" \
+              --subscription "$AZURE_SUBSCRIPTION_ID" \
+              --query eTag \
+              -o tsv)"
 
-                  notifications_json=$(jq -n \
-                    --arg actionGroupId "$action_group_id" \
-                    --arg email "$approved_by" \
-                    '{
-                      Actual_GreaterThan_90_Percent: {
-                        enabled: true,
-                        operator: "GreaterThan",
-                        threshold: 90,
-                        contactEmails: [$email],
-                        contactGroups: [$actionGroupId],
-                        thresholdType: "Actual"
-                      },
-                      Forecasted_GreaterThan_100_Percent: {
-                        enabled: true,
-                        operator: "GreaterThan",
-                        threshold: 100,
-                        contactEmails: [$email],
-                        contactGroups: [$actionGroupId],
-                        thresholdType: "Forecasted"
-                      }
-                    }')
+            echo "Updating subscription budget ${budget_name} in subscription ${AZURE_SUBSCRIPTION_ID}"
+            az consumption budget update \
+              --budget-name "$budget_name" \
+              --subscription "$AZURE_SUBSCRIPTION_ID" \
+              --e-tag "$budget_etag" \
+              --category Cost \
+              --amount "$budget_value" \
+              --time-grain Monthly \
+              --time-period "$time_period_json" \
+              --notifications "$notifications_json"
+          else
+            echo "Creating subscription budget ${budget_name} in subscription ${AZURE_SUBSCRIPTION_ID}"
+            az consumption budget update \
+              --budget-name "$budget_name" \
+              --subscription "$AZURE_SUBSCRIPTION_ID" \
+              --category Cost \
+              --amount "$budget_value" \
+              --time-grain Monthly \
+              --time-period "$time_period_json" \
+              --notifications "$notifications_json"
+          fi
 
-                  time_period_json=$(jq -n \
-                    --arg startDate "$start_date" \
-                    --arg endDate "$end_date" \
-                    '{
-                      startDate: $startDate,
-                      endDate: $endDate
-                    }')
-
-                  if az consumption budget show --budget-name "$budget_name" --subscription "$AZURE_SUBSCRIPTION_ID" >/dev/null 2>&1; then
-                    budget_etag="$(az consumption budget show \
-                      --budget-name "$budget_name" \
-                      --subscription "$AZURE_SUBSCRIPTION_ID" \
-                      --query eTag \
-                      -o tsv)"
-
-                    echo "Updating subscription budget ${budget_name} in subscription ${AZURE_SUBSCRIPTION_ID}"
-                    az consumption budget update \
-                      --budget-name "$budget_name" \
-                      --subscription "$AZURE_SUBSCRIPTION_ID" \
-                      --e-tag "$budget_etag" \
-                      --category Cost \
-                      --amount "$budget_value" \
-                      --time-grain Monthly \
-                      --time-period "$time_period_json" \
-                      --notifications "$notifications_json"
-                  else
-                    echo "Creating subscription budget ${budget_name} in subscription ${AZURE_SUBSCRIPTION_ID}"
-                    az consumption budget update \
-                      --budget-name "$budget_name" \
-                      --subscription "$AZURE_SUBSCRIPTION_ID" \
-                      --category Cost \
-                      --amount "$budget_value" \
-                      --time-grain Monthly \
-                      --time-period "$time_period_json" \
-                      --notifications "$notifications_json"
-                  fi
-
-            - name: Terraform Outputs
-              working-directory: infra/terraform
-              run: terraform output
+      - name: 📊 Show outputs
+        run: |
+          echo '## 🎉 Deployed!' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          terraform output >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
