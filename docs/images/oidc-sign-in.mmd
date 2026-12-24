@@ -1,0 +1,12 @@
+sequenceDiagram
+    autonumber
+    participant FA as Approval Function
+    participant GH as GitHub Actions
+    participant Entra as Microsoft Entra ID
+    participant Azure
+
+    FA->>GH: Dispatch workflow on main
+    GH->>Entra: Signed token for repo X, branch main
+    Entra->>Entra: Matches the federated credential?
+    Entra-->>GH: Short-lived Azure access token
+    GH->>Azure: Create subscription, terraform plan / apply

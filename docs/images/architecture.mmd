@@ -1,0 +1,28 @@
+flowchart LR
+    U["👤 Requester"] -->|"ticket + inputs"| FA["⚡ Approval Function"]
+    FA <-->|"look up ticket"| TS[("📋 ApprovalTickets<br/>Table Storage")]
+    FA -->|"approved only"| GH["🏗️ GitHub Actions<br/>vend workflow"]
+    GH -->|"OIDC"| SUB{"New<br/>subscription?"}
+    SUB -->|"yes"| ALIAS["🧾 Subscription alias"]
+    SUB -->|"no"| TF
+    ALIAS --> TF["🧱 Terraform apply"]
+
+    subgraph LZ["Vended landing zone"]
+        direction TB
+        VNET["🌐 VNet<br/>workload + private endpoint subnets"]
+        NSG["🛡️ NSG + route table<br/>0.0.0.0/0 → firewall IP"]
+        ST["🗄️ Storage<br/>no public access, no keys"]
+        KV["🔐 Key Vault<br/>RBAC, purge protection"]
+        AOAI["🤖 Azure OpenAI<br/>ai profile only"]
+        ADEV["🪪 ADev identity<br/>optional"]
+    end
+
+    TF --> LZ
+    GH --> GOV["🏷️ Tags + 💷 budget alert"]
+
+    classDef ci fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef cd fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef gate fill:#fef9c3,stroke:#ca8a04,color:#713f12
+    class FA,TS gate
+    class GH,SUB,ALIAS,TF ci
+    class VNET,NSG,ST,KV,AOAI,ADEV,GOV cd

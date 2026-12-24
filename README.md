@@ -34,25 +34,7 @@ The AI profile is infrastructure for an AI workload, not a deployed model or fin
 
 ## 🏗️ What gets deployed
 
-```mermaid
-flowchart LR
-    Requester[Requester] -->|Ticket and inputs| Function[Approval Function]
-    Function -->|Lookup| Tickets[(Approval tickets)]
-    Function -->|Approved only| Actions[GitHub Actions]
-    Actions -->|OIDC| Subscription{Existing or new subscription}
-    Subscription --> Terraform[Terraform plan and apply]
-
-    subgraph LandingZone[Vended landing zone]
-        Network[VNet, subnets, NSG and route table]
-        Storage[Private storage account]
-        KeyVault[Key Vault with RBAC]
-        OpenAI[Azure OpenAI account]
-        Identity[Optional application identity]
-    end
-
-    Terraform --> LandingZone
-    Actions --> Governance[Subscription tags and budget]
-```
+![Architecture: an approval Function checks the ticket, GitHub Actions resolves or creates a subscription, and Terraform builds the landing zone](docs/images/architecture.png)
 
 | Profile | Resources inherited by the product team |
 | --- | --- |
@@ -67,15 +49,7 @@ The optional **ADev identity** is an app registration with Contributor on the re
 
 ## 🔄 How a request flows
 
-```mermaid
-flowchart LR
-    Request[Approved ticket request] --> Check{Status approved and scenario matches?}
-    Check -->|No| Reject[Reject request]
-    Check -->|Yes| Dispatch[Dispatch workflow]
-    Dispatch --> Resolve{Existing or new subscription}
-    Resolve --> Apply[Terraform plan and apply]
-    Apply --> Govern[Tag subscription and create budget]
-```
+![Request flow: approved and matching tickets dispatch the workflow, which resolves the subscription, applies Terraform, then adds tags and a budget](docs/images/request-flow.png)
 
 - The Function answers as soon as GitHub **accepts** the run - that's not the same as a successful deployment. Watch the run in **Actions**.
 - New subscriptions, permissions and AI quota can all take time to settle. "Within a day" is the goal, not a guarantee.
@@ -231,7 +205,8 @@ Then:
 │   └── dependabot.yml                                 keeps versions up to date
 ├── docs/
 │   ├── setup.md                 setup, the approval Function and state migration
-│   └── pipeline.md              the pipeline, block by block
+│   ├── pipeline.md              the pipeline, block by block
+│   └── images/                  diagrams (.png) and their Mermaid sources (.mmd)
 ├── scripts/
 │   ├── bootstrap.ps1            one-off Azure + GitHub setup
 │   ├── create-poc-cli.ps1       creates the approval Function and ticket table

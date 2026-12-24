@@ -17,12 +17,7 @@ There's one job and one trigger. The approval happens **before** the pipeline st
 
 How GitHub signs in to Azure without a password:
 
-```mermaid
-flowchart LR
-    Function[Approval Function] -->|Dispatch from main| Actions[GitHub Actions]
-    Actions -->|OIDC signed token| Entra[Microsoft Entra ID]
-    Entra -->|Short-lived Azure token| Azure[Azure subscription and resources]
-```
+![OIDC sign-in: the Function dispatches the workflow, GitHub swaps its signed token with Microsoft Entra ID for a short-lived Azure token, then deploys](images/oidc-sign-in.png)
 
 No password or client secret exists anywhere. The token lasts minutes and only works from `main` of your repo.
 
